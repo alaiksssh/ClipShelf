@@ -13,7 +13,7 @@ const MAX_CLIPS = 200000;
 // What follows a clip. Paths of kept originals and the damage mark belong to this PC only.
 const CLIP_FIELDS = ['favorite', 'hideTallies', 'game', 'title', 'category', 'tags', 'moments', 'edit', 'exported', 'thumb', 'capturedGame', 'capturedProcess'];
 // What follows the settings. Folders, the window and the language belong to this PC.
-const SETTING_FIELDS = ['categories', 'tags', 'games', 'programs', 'exportPresets', 'shortcuts', 'theme', 'accent'];
+const SETTING_FIELDS = ['categories', 'categoryLooks', 'tags', 'tagColors', 'games', 'programs', 'exportPresets', 'shortcuts', 'theme', 'accent'];
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const empty = (value) => value === undefined || value === null || value === '' || value === false
@@ -102,6 +102,10 @@ function mergeImport(data, { meta, settings, cleanPresets, cleanShortcuts }) {
   own.tags = union(own.tags, theirs.tags);
   own.games = byName(own.games, theirs.games);
   if (isObject(theirs.programs)) own.programs = { ...theirs.programs, ...(isObject(own.programs) ? own.programs : {}) };
+  // A look chosen on this PC wins over that of the file for the same category or tag.
+  for (const field of ['categoryLooks', 'tagColors']) {
+    if (isObject(theirs[field])) own[field] = { ...theirs[field], ...(isObject(own[field]) ? own[field] : {}) };
+  }
   // Presets and shortcuts of this PC win over those of the file with the same name or action.
   own.exportPresets = cleanPresets([...(Array.isArray(theirs.exportPresets) ? theirs.exportPresets : []), ...(own.exportPresets || [])]);
   if (isObject(theirs.shortcuts)) own.shortcuts = cleanShortcuts({ ...theirs.shortcuts, ...(isObject(own.shortcuts) ? own.shortcuts : {}) });

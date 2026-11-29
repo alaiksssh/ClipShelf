@@ -4,7 +4,7 @@ const methods = [
   'state', 'rescan', 'update', 'rename', 'analysis', 'proxy', 'reveal', 'copyPath', 'trash',
   'addFolder', 'removeFolder', 'setExportDir', 'welcomeInfo', 'addObsFolder', 'welcomeDone', 'newsSeen', 'installUpdate', 'export', 'exportQueue', 'revealExportDir', 'discord', 'cancelExport', 'revealExport',
   'overwrite', 'revert',
-  'addCategory', 'renameCategory', 'removeCategory', 'addTag', 'renameTag', 'removeTag',
+  'addCategory', 'renameCategory', 'removeCategory', 'setCategoryLook', 'orderCategories', 'setTagColor', 'addTag', 'renameTag', 'removeTag',
   'moments', 'watching', 'setDetection', 'chooseLogo', 'automaticLogo', 'setTheme', 'setAccent', 'setLanguage', 'showShortcuts', 'fullScreen',
   'storage', 'compress', 'checkClips', 'repairClips', 'setExportPresets', 'exportData', 'importData', 'setShortcuts', 'addMusic', 'joinReplays', 'installedGames', 'pickProgram', 'addGame', 'removeGame', 'sortPreview', 'setSorting',
 ];

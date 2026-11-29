@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DICTIONARIES, LANGUAGES, translator, languageOf } from '../src/shared/i18n.mjs';
 import { AGES } from '../src/shared/storage.mjs';
 import { MARK_COLORS, KINDS } from '../src/shared/moments.mjs';
+import { COLORS, CATEGORY_ICONS } from '../src/shared/looks.mjs';
 
 const { en } = DICTIONARIES;
 const placeholders = (text) => [...JSON.stringify(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -58,6 +59,8 @@ test('every key the code asks for exists', () => {
   for (const match of code.matchAll(/data-i18n(?:-title)?="([\w.]+)"/g)) used.add(match[1]);
   for (const age of AGES) used.add(`age.${age.id}`);
   for (const color of MARK_COLORS) used.add(`color.${color}`);
+  for (const color of COLORS) used.add(`color.${color}`);
+  for (const name of CATEGORY_ICONS) used.add(`look.icons.${name}`);
   for (const kind of Object.values(KINDS)) used.add(kind.name);
   const missing = [...used].filter((key) => !Object.hasOwn(en, key));
   assert.deepEqual(missing, []);
@@ -66,6 +69,6 @@ test('every key the code asks for exists', () => {
 test('no key of the dictionaries is left unused', () => {
   const unused = Object.keys(en).filter((key) => !code.includes(`'${key}'`) && !code.includes(`"${key}"`)
     // Families named from a value in the code: ages, colours, kinds of transitions, their sides.
-    && !/^(age|color)\.|^transition\.(add|remove)\.|^transition\.(dissolve|black|white|wipe|slide|iris|zoom|crossfade)$/.test(key));
+    && !/^(age|color|look\.icons)\.|^transition\.(add|remove)\.|^transition\.(dissolve|black|white|wipe|slide|iris|zoom|crossfade)$/.test(key));
   assert.deepEqual(unused, []);
 });

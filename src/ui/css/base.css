@@ -688,6 +688,32 @@ dialog:has(.keys) {
 }
 .accent:hover { border-color: var(--dim); }
 .accent.active { border-color: var(--text); }
+/* Colour and icon of a category or a tag */
+.look-dialog { width: min(500px, calc(100vw - 40px)); }
+.look-colors { gap: 8px; }
+.look-caption { margin: 16px 0 0; font-size: 12px; font-weight: 600; color: var(--dim); }
+.accent.look-default {
+  display: grid;
+  place-items: center;
+  background: var(--hover) content-box;
+  color: var(--dim);
+}
+.accent.look-default .icon { width: 14px; height: 14px; }
+.look-icons { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-top: 8px; }
+.look-icon {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-icon);
+  background: var(--hover);
+  color: var(--dim);
+  cursor: pointer;
+}
+.look-icon .icon { width: 18px; height: 18px; }
+.look-icon:hover { color: var(--text); }
+.look-icon.active { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 16%, transparent); color: var(--tint); }
 
 /* A tag and how many clips have it */
 .tag .tag-count { margin-left: 4px; opacity: .65; font-variant-numeric: tabular-nums; }
@@ -1035,6 +1061,10 @@ dialog.palette[open] { display: flex; flex-direction: column; }
 .news li { display: flex; gap: 12px; align-items: flex-start; color: var(--text); }
 .news .icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent); }
 .news-dialog { width: min(560px, calc(100vw - 40px)); }
+/* Several versions skipped: their news scroll, so that the buttons stay in view. */
+.update-versions { max-height: min(52vh, 420px); overflow-y: auto; padding-right: 6px; }
+.update-version { margin: 14px 0 2px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.update-version:first-child { margin-top: 0; }
 .news-dialog .dialog-head h2 { flex: 1; }
 .news-nav { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .news-where { min-width: 44px; text-align: center; }

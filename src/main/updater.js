@@ -12,7 +12,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 const FIRST_CHECK = 20e3; // Milliseconds after the start, so that the start stays fast.
-const EVERY = 4 * 3600e3;
+// Every hour, also once a version waits to be installed: a newer one released meanwhile replaces it.
+const EVERY = 3600e3;
+const LAST_CHECK = 8e3; // How long "Installer et redémarrer" looks for a newer version first.
 
 /** Whether this run may look for updates. */
 function updatesEnabled({ packaged, env }) {
@@ -89,6 +91,11 @@ class Updater {
     // The events of electron-updater, apart so that a test can send them.
     this.handlers = {
       'update-available': ({ version, releaseNotes }) => {
+        // Found again after its download: electron-updater only checks the file it already has.
+        if (version === this.ready) return;
+        // A newer one replaces the version waiting, so that an app several releases behind installs
+        // the latest, not each release in turn.
+        this.ready = null;
         this.found = version;
         this.notes = releaseNotes ?? null;
         this.share = 0;
@@ -110,7 +117,7 @@ class Updater {
         this.wanted = false;
         this.onChange();
         // Asked during the download: it goes in now, unless an export started meanwhile.
-        if (wanted) this.install();
+        if (wanted) this.installReady();
       },
       error: (error) => {
         this.warn(error);
@@ -141,6 +148,9 @@ class Updater {
     autoUpdater.autoInstallOnAppQuit = false;
     // Releases carry the full installer, never a web installer; without this it warns at every check.
     autoUpdater.disableWebInstaller = true;
+    // The notes of every version skipped, not only of the newest: an app several releases behind
+    // shows all the news it gets at once.
+    autoUpdater.fullChangelog = true;
     this.app.once('quit', (_, exitCode) => {
       if (this.ready && !this.installing && exitCode === 0) this.updater.install(false, false);
     });
@@ -152,8 +162,27 @@ class Updater {
   }
 
   check() {
-    if (this.ready || (this.found && !this.failed)) return; // Downloaded (it goes in at the next quit), or downloading.
+    if (this.installing || (this.found && !this.failed)) return; // Downloading, or going in.
     this.updater.checkForUpdates().catch((error) => this.warn(error));
+  }
+
+  /**
+   * One more look before an install, for at most a few seconds. When the version downloaded is still
+   * the newest, electron-updater checks its file again, and that check is waited for too.
+   */
+  async latest() {
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, LAST_CHECK);
+    });
+    try {
+      const result = await Promise.race([this.updater.checkForUpdates(), late]);
+      if (this.ready && result?.downloadPromise) await Promise.race([result.downloadPromise, late]);
+    } catch (error) {
+      this.warn(error);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Being offline is common: the same problem is written to the log once, not every 4 hours. */
@@ -165,17 +194,27 @@ class Updater {
   }
 
   /**
-   * Quits and installs the downloaded version, then starts it again: true. During its download, the
-   * install waits for the end ('waiting'), or no longer does with `want` false. False when there is
-   * nothing to install, or when a job runs.
+   * Quits and installs the newest version, then starts it again: true. During its download, the
+   * install waits for the end ('waiting'), or no longer does with `want` false. A version downloaded
+   * a while ago is checked first: a newer one is downloaded and waited for instead. False when there
+   * is nothing to install, or when a job runs.
    */
-  install(want = true) {
+  async install(want = true) {
     if (!this.ready && this.found && !this.failed) {
       this.wanted = want !== false;
       this.onChange();
       return this.wanted ? 'waiting' : false;
     }
     if (!want || !this.ready || this.busy()) return false;
+    await this.latest();
+    // A newer version was found: its download is waited for, as if asked during it.
+    if (!this.ready) return this.install(want);
+    return this.installReady();
+  }
+
+  /** Quits and installs the version downloaded, unless a job runs. */
+  installReady() {
+    if (!this.ready || this.busy()) return false;
     this.installing = true;
     // Not silent, so the progress shows; autoRunAppAfterInstall (true) adds --force-run.
     this.updater.autoRunAppAfterInstall = true;

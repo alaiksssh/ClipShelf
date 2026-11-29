@@ -5,7 +5,7 @@
 import { h, icon, button, call, toast } from './dom.js';
 import { t, language } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
-import { notesFor } from '/shared/releaseNotes.mjs';
+import { versionNotes } from '/shared/releaseNotes.mjs';
 
 // While the user is busy elsewhere (a dialog, the clip alone over the screen), it waits that long
 // before trying again.
@@ -71,32 +71,44 @@ export function openUpdate(app) {
     if (key === shown) return;
     shown = key;
     const { version, ready, waiting, failed } = update;
+    // A newer version found while this window is open shows here: no second window for it.
+    announced = version;
     title.textContent = t(ready ? 'update.title' : 'update.available', { version });
-    const items = notesFor(app.state.updateNotes, language);
-    news.replaceChildren(items.length
-      ? h('ul', { class: 'news' }, ...items.map((text) => h('li', {}, icon('tick'), h('span', {}, text))))
-      : h('p', {}, t('update.noNotes')));
+    // Several versions behind: the news of each, the newest first, under its number.
+    const releases = versionNotes(app.state.updateNotes, language);
+    const list = (items) => h('ul', { class: 'news' }, ...items.map((text) => h('li', {}, icon('tick'), h('span', {}, text))));
+    news.classList.toggle('update-versions', releases.length > 1);
+    news.replaceChildren(...(releases.length
+      ? releases.flatMap(({ version: number, items }) => [
+        releases.length > 1 && number && h('h3', { class: 'update-version' }, t('update.versionNotes', { version: number })),
+        list(items),
+      ]).filter(Boolean)
+      : [h('p', {}, t('update.noNotes'))]));
     progress.hidden = ready || failed;
     progress.replaceChildren(percent, bar);
     showShare(updateShare(update));
     note.classList.toggle('update-failed', failed);
     note.textContent = t(failed ? 'update.failed' : ready ? 'update.later' : waiting ? 'update.waitingNote' : 'update.downloadingNote');
+    const install = button({
+      label: t(waiting ? 'update.waiting' : 'update.restartNow'),
+      icon: 'refresh',
+      class: 'primary',
+      autofocus: true,
+      disabled: waiting || failed,
+      onClick: async () => {
+        // The app first looks for a newer version, for a few seconds: no second click meanwhile.
+        install.disabled = true;
+        const value = await askInstall();
+        // Installing now: ClipShelf is about to close.
+        if (value === true) dialog.close();
+        else if (install.isConnected) install.disabled = false;
+      },
+    });
     actions.replaceChildren(
       waiting
         ? button({ label: t('common.cancel'), class: 'ghost', onClick: () => askInstall(false) })
         : button({ label: t('update.notNow'), class: 'ghost', onClick: () => dialog.close() }),
-      button({
-        label: t(waiting ? 'update.waiting' : 'update.restartNow'),
-        icon: 'refresh',
-        class: 'primary',
-        autofocus: true,
-        disabled: waiting || failed,
-        onClick: async () => {
-          const value = await askInstall();
-          // Installing now: ClipShelf is about to close.
-          if (value === true) dialog.close();
-        },
-      }),
+      install,
     );
   };
   refreshOpen = render;

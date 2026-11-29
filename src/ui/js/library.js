@@ -13,7 +13,8 @@ import { openCheck, openRepair } from './repair.js';
 import { openQueue } from './queue.js';
 import { actionOf, hintOf } from './keys.js';
 import { compressible } from '/shared/storage.mjs';
-import { categoryColor, pickCategory } from './categories.js';
+import { categoryColor, categoryIcon, tagColor, openLook, pickCategory } from './categories.js';
+import { moveBefore } from '/shared/looks.mjs';
 import { startDrag } from './dragDrop.js';
 import { toast } from './dom.js';
 import { t, language } from './i18n.js';
@@ -29,6 +30,7 @@ const CLIP_TARGETS = '.rail .game.category, .rail .tags .tag, .rail-body .game[d
 const VIEWS = [
   { id: 'all', label: t('lib.all'), title: t('lib.allClips'), icon: 'grid', color: 'gpu', match: () => true },
   { id: 'favorites', label: t('lib.favorites'), icon: 'heart', color: 'liked', match: (clip) => clip.favorite },
+  { id: 'new', label: t('lib.new'), icon: 'sparkle', color: 'ok', match: (clip) => clip.isNew },
 ];
 
 const GAME_COLORS = ['cpu', 'disk', 'ram', 'net', 'ok', 'charge', 'warn', 'gpu'];
@@ -463,14 +465,15 @@ export class Library {
     }
     const { filter } = this;
     const inGames = filter.scope === 'games';
-    const { categories = [], logos = {}, detection } = this.app.state;
+    const { categories = [], categoryLooks, tagColors, logos = {}, detection } = this.app.state;
     const alphabetical = [...games.keys()].sort();
     const wanted = plain(this.gameSearch.value.trim());
     // "Other" goes last, whatever its count.
     const order = ([a, countA], [b, countB]) => (a === OTHER) - (b === OTHER) || countB - countA;
     // Rebuilding would make the logos blink on each scan.
-    const state = JSON.stringify([[...games], [...tags], filter, categories, logos, detection?.left, wanted,
-      clips.length, categories.map((name) => clips.filter((clip) => clip.category === name).length)]);
+    const state = JSON.stringify([[...games], [...tags], filter, categories, categoryLooks, tagColors, logos, detection?.left, wanted,
+      clips.length, categories.map((name) => clips.filter((clip) => clip.category === name).length),
+      clips.filter((clip) => clip.isNew).length]);
     if (state === this.railShown) return;
     this.railShown = state;
 
@@ -500,6 +503,8 @@ export class Library {
       h('span', { class: 'badge-icon' }, icon('heart')),
       h('span', { class: 'name' }, t('lib.favorites')),
       h('span', { class: 'count' }, String(clips.filter((clip) => clip.favorite).length))),
+      // replaceChildren would write "null" for an entry that is not shown.
+      ...[this.newButton(clips, filter)].filter(Boolean),
     );
     this.railBody.replaceChildren(...[
       ...shownGames.map(([name, count]) => {
@@ -534,14 +539,26 @@ export class Library {
         const active = filter.categories.includes(name);
         return h('button', {
           class: `game category ${active ? 'active' : ''}`,
-          style: { '--tint': `var(--${categoryColor(categories, name)})` },
+          style: { '--tint': `var(--${categoryColor(this.app.state, name)})` },
           'data-category': name,
-          title: `${name}\n${ctrl}\n${t('lib.dropOnCategory')}`,
+          title: `${name}\n${ctrl}\n${t('lib.dropOnCategory')}\n${t('lib.dragCategory')}`,
           'aria-pressed': String(active),
           onClick: (event) => this.openFolder(name, event),
           onContextmenu: (event) => this.categoryMenu(name, event),
+          // Dragged onto another category, it takes its place: above it in its upper half, else below.
+          onPointerdown: (event) => startDrag(event, {
+            payload: name,
+            label: name,
+            symbol: categoryIcon(this.app.state, name),
+            accepts: '.rail .game.category',
+            onDrop: (dragged, target, up) => {
+              const box = target.getBoundingClientRect();
+              const order = moveBefore(categories, dragged, target.dataset.category, up.clientY > box.top + box.height / 2);
+              if (order.some((other, i) => other !== categories[i])) call('orderCategories', order);
+            },
+          }),
         },
-        h('span', { class: 'badge-icon' }, icon('category')),
+        h('span', { class: 'badge-icon' }, icon(categoryIcon(this.app.state, name))),
         h('span', { class: 'name' }, name),
         h('span', { class: 'count' }, String(clips.filter((clip) => clip.category === name).length)));
       }),
@@ -555,7 +572,8 @@ export class Library {
         })),
       !tags.size && h('p', { class: 'hint' }, t('lib.makeTag')),
       tags.size > 0 && h('div', { class: 'tags' }, [...tags].sort().map(([name, count]) => h('button', {
-        class: `tag ${filter.tags.includes(name) ? 'active' : ''}`,
+        class: `tag ${filter.tags.includes(name) ? 'active' : ''} ${tagColor(this.app.state, name) ? 'tinted' : ''}`,
+        style: tagColor(this.app.state, name) ? { '--tint': `var(--${tagColor(this.app.state, name)})` } : {},
         'data-tag': name,
         title: `${t('lib.tagClips', { tag: name })}\n${ctrl}\n${t('lib.dragTag')}`,
         onClick: (event) => this.chooseTag(name, event),
@@ -587,6 +605,41 @@ export class Library {
     });
   }
 
+  /** Clips recorded since this version came and not opened yet; shown only while there are some. */
+  newButton(clips, filter) {
+    const fresh = clips.filter((clip) => clip.isNew);
+    const active = filter.view === 'new';
+    if (!fresh.length && !active) return null;
+    return h('button', {
+      class: `game new-clips ${active ? 'active' : ''}`,
+      style: { '--tint': 'var(--ok)' },
+      title: t('lib.newTitle'),
+      'aria-pressed': String(active),
+      onClick: () => {
+        this.clearInputs();
+        this.setFilter({ ...NO_FILTER, view: active ? 'all' : 'new' });
+      },
+      onContextmenu: (event) => {
+        event.preventDefault();
+        showMenu({
+          x: event.clientX,
+          y: event.clientY,
+          title: t('lib.new'),
+          items: [{ icon: 'check', label: t('lib.allSeen'), run: () => this.markSeen(fresh) }],
+        });
+      },
+    },
+    h('span', { class: 'badge-icon' }, icon('sparkle')),
+    h('span', { class: 'name' }, t('lib.new')),
+    h('span', { class: 'count' }, String(fresh.length)));
+  }
+
+  /** No longer new: the badge goes, as when the clip is opened. */
+  markSeen(clips) {
+    const ids = clips.filter((clip) => clip.isNew).map((clip) => clip.id);
+    if (ids.length) call('update', ids, { seen: true });
+  }
+
   categoryMenu(name, event) {
     event.preventDefault();
     const { actions } = this.app;
@@ -603,6 +656,7 @@ export class Library {
             if (renamed) this.setFilter({ categories: [renamed] });
           },
         },
+        { icon: 'category', label: t('look.menu'), run: () => openLook(this.app, { name }) },
         '-',
         { icon: 'trash', label: t('lib.deleteCategory'), danger: true, run: () => actions.removeCategory(name) },
       ],
@@ -625,6 +679,7 @@ export class Library {
             if (renamed) this.setFilter({ tags: [renamed] });
           },
         },
+        { icon: 'tag', label: t('look.tagMenu'), run: () => openLook(this.app, { name, tag: true }) },
         '-',
         { icon: 'trash', label: t('lib.deleteTag'), danger: true, run: () => actions.removeTag(name) },
       ],
@@ -642,7 +697,7 @@ export class Library {
     const scoped = null;
     const main = (folder ? categories : games).join(' + ') || (tags.length ? t('lib.tags') : scoped || current.title || current.label);
     const tagged = tags.length ? `${folder || games.length ? ' · ' : ' '}${tags.map((tag) => `#${tag}`).join(', ')}` : '';
-    this.heading.replaceChildren(...[folder && icon('category'), tags.length && !folder && !games.length ? tagged.trim() : main + tagged].filter(Boolean));
+    this.heading.replaceChildren(...[folder && icon(categories.length === 1 ? categoryIcon(this.app.state, categories[0]) : 'category'), tags.length && !folder && !games.length ? tagged.trim() : main + tagged].filter(Boolean));
     this.heading.classList.toggle('folder', folder);
     this.heading.dataset.tip = this.heading.textContent;
     this.summary.textContent = `${count}, ${format.duration(total)}, ${format.bytes(size)}`;
@@ -657,7 +712,7 @@ export class Library {
 
     // Scans repeat while OBS records: rebuilding would lose double-clicks and previews.
     const shown = JSON.stringify([this.layout, this.sort, this.visible, this.app.state.scanned, [...groups.keys()],
-      this.app.state.categories, this.app.state.logos, !this.visible.length && this.filter]);
+      this.app.state.categories, this.app.state.categoryLooks, this.app.state.tagColors, this.app.state.logos, !this.visible.length && this.filter]);
     if (shown === this.shown) return;
     this.shown = shown;
     this.cards.clear();
@@ -696,7 +751,7 @@ export class Library {
 
   /** Reuses the element while nothing changed for this clip. */
   cardFor(clip) {
-    const state = JSON.stringify([clip, this.app.state.categories, this.app.state.logos]);
+    const state = JSON.stringify([clip, this.app.state.categories, this.app.state.categoryLooks, this.app.state.tagColors, this.app.state.logos]);
     let built = this.built.get(clip.id);
     if (built?.state !== state) {
       built = { state, el: this.card(clip) };
@@ -752,7 +807,8 @@ export class Library {
       }),
       playable && h('span', { class: 'badge length' }, format.duration(clip.duration)),
       tallies.length > 0 && h('span', { class: 'tallies' }, tallies),
-      (status || duplicate) && h('span', { class: 'badges' },
+      (status || duplicate || clip.isNew) && h('span', { class: 'badges' },
+        clip.isNew && playable && h('span', { class: 'badge fresh', title: t('lib.newBadgeTitle') }, icon('sparkle'), t('lib.newBadge')),
         status && h('span', { class: 'badge state' }, icon(status[1]), status[0]),
         duplicate),
       playable && h('button', {
@@ -827,7 +883,6 @@ export class Library {
 
   /** The category and the tags of a card: a click filters on them. */
   labels(clip) {
-    const { categories = [] } = this.app.state;
     const filterOn = (change) => ({
       onClick: (event) => {
         event.stopPropagation();
@@ -840,7 +895,7 @@ export class Library {
     return h('div', { class: 'card-labels' },
       clip.category && h('button', {
         class: 'card-category',
-        style: { '--tint': `var(--${categoryColor(categories, clip.category)})` },
+        style: { '--tint': `var(--${categoryColor(this.app.state, clip.category)})` },
         title: t('lib.see', { name: clip.category }),
         onClick: (event) => {
           event.stopPropagation();
@@ -848,9 +903,10 @@ export class Library {
         },
         onDblclick: (event) => event.stopPropagation(),
         tabindex: -1,
-      }, icon('category'), h('span', {}, clip.category)),
+      }, icon(categoryIcon(this.app.state, clip.category)), h('span', {}, clip.category)),
       clip.tags.slice(0, CARD_TAGS).map((tag) => h('button', {
         class: 'card-tag',
+        style: tagColor(this.app.state, tag) ? { '--tint': `var(--${tagColor(this.app.state, tag)})` } : {},
         title: t('lib.seeTag', { tag }),
         onClick: (event) => {
           event.stopPropagation();
@@ -1037,6 +1093,11 @@ export class Library {
           label: t('dup.menu'),
           detail: one ? t('dup.menuDetail', { time: format.seconds(clip.duplicate.shared) }) : undefined,
           run: () => openDuplicates(this.app, clips.map((c) => c.id)),
+        },
+        clips.some((c) => c.isNew) && {
+          icon: 'check',
+          label: t('lib.markSeen'),
+          run: () => this.markSeen(clips),
         },
         clips.some((c) => c.damaged) && {
           icon: 'wrench',

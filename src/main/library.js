@@ -240,10 +240,21 @@ class Library extends EventEmitter {
         exported: Boolean(meta.exported),
         hasPrevious: Boolean(meta.original && fs.existsSync(meta.original.file)),
         damaged: Boolean(meta.damaged),
+        isNew: this.isNew(clip, meta),
         thumb: this.thumbOf(clip),
       };
     });
     return clips.map((clip) => ({ ...clip, game: spelling.get(clip.game.toLowerCase()) }));
+  }
+
+  /**
+   * A clip is new until it is opened in the editor or marked as seen, when it was recorded after
+   * `settings.newSince` (the first start of a version that knows new clips, so that a whole library
+   * is not new at once). What the app wrote itself, exports, is never new.
+   */
+  isNew(clip, meta) {
+    const since = this.settings.data.newSince;
+    return Number.isFinite(since) && clip.date > since && !meta.seen && !meta.exported;
   }
 
   update(ids, patch) {
@@ -253,6 +264,7 @@ class Library extends EventEmitter {
       const meta = { ...this.meta.data[key] };
       if (typeof patch.favorite === 'boolean') meta.favorite = patch.favorite;
       if (typeof patch.hideTallies === 'boolean') meta.hideTallies = patch.hideTallies;
+      if (patch.seen === true) meta.seen = true;
       if (typeof patch.game === 'string') meta.game = patch.game.trim().slice(0, 60);
       if (typeof patch.title === 'string') meta.title = cleanTitle(patch.title);
       if (typeof patch.category === 'string') meta.category = cleanCategory(patch.category);

@@ -1,4 +1,5 @@
 const { t } = require('./i18n');
+const { COLORS, changeLook, renameIn } = require('../shared/looks.mjs');
 // What the user sorts clips with: categories, tags, names and moments.
 const NAME_LENGTH = 60;
 const CATEGORY_LENGTH = 30;
@@ -26,6 +27,43 @@ class Organizer {
     this.meta = library.meta;
     if (!Array.isArray(settings.data.categories)) settings.data.categories = [];
     if (!Array.isArray(settings.data.tags)) settings.data.tags = [];
+  }
+
+  /** The colours and icons chosen by hand, by category name (see shared/looks.mjs). */
+  categoryLooks() {
+    return this.settings.data.categoryLooks || {};
+  }
+
+  /** `change` is { color, icon }; an empty value goes back to the default. */
+  setCategoryLook(name, change) {
+    this.settings.data.categoryLooks = changeLook(this.categoryLooks(), name, change);
+    this.settings.save();
+    this.library.emit('change');
+  }
+
+  /** The order the user gave by dragging: `names` first, the others after, as they were. */
+  orderCategories(names) {
+    const known = this.categories();
+    const first = (Array.isArray(names) ? names : []).filter((name, i, all) => known.includes(name) && all.indexOf(name) === i);
+    this.settings.data.categories = [...first, ...known.filter((name) => !first.includes(name))];
+    this.settings.save();
+    this.library.emit('change');
+  }
+
+  /** The colours chosen for tags. */
+  tagColors() {
+    return this.settings.data.tagColors || {};
+  }
+
+  /** `color` is one of shared/looks.mjs COLORS, or empty for the neutral look. */
+  setTagColor(tag, color) {
+    if (color && !COLORS.includes(color)) throw new Error(`Unknown color: ${color}`);
+    const colors = { ...this.tagColors() };
+    if (color) colors[tag] = color;
+    else delete colors[tag];
+    this.settings.data.tagColors = colors;
+    this.settings.save();
+    this.library.emit('change');
   }
 
   /** The ones created, in their order, then any that only a clip still has. */
@@ -57,6 +95,8 @@ class Organizer {
     if (to === from) return to;
     const list = this.settings.data.categories.map((name) => (name === from ? to : name));
     this.settings.data.categories = [...new Set(list.includes(to) ? list : [...list, to])];
+    // The look goes with the name; merged into another category, that one keeps its own.
+    this.settings.data.categoryLooks = renameIn(this.categoryLooks(), from, to);
     this.settings.save();
     this.rewrite((meta) => meta.category === from && { category: to });
     return to;
@@ -64,6 +104,7 @@ class Organizer {
 
   removeCategory(name) {
     this.settings.data.categories = this.settings.data.categories.filter((other) => other !== name);
+    this.settings.data.categoryLooks = renameIn(this.categoryLooks(), name, '');
     this.settings.save();
     this.rewrite((meta) => meta.category === name && { category: '' });
   }
@@ -88,6 +129,7 @@ class Organizer {
     const to = cleanTag(value);
     if (!to) throw new Error(t('organizer.tagName'));
     this.settings.data.tags = [...new Set(this.settings.data.tags.map((tag) => (tag === from ? to : tag)))];
+    this.settings.data.tagColors = renameIn(this.tagColors(), from, to);
     this.settings.save();
     this.rewrite((meta) => meta.tags?.includes(from)
       && { tags: [...new Set(meta.tags.map((tag) => (tag === from ? to : tag)))] });
@@ -96,6 +138,7 @@ class Organizer {
 
   removeTag(name) {
     this.settings.data.tags = this.settings.data.tags.filter((tag) => tag !== name);
+    this.settings.data.tagColors = renameIn(this.tagColors(), name, '');
     this.settings.save();
     this.rewrite((meta) => meta.tags?.includes(name) && { tags: meta.tags.filter((tag) => tag !== name) });
   }
