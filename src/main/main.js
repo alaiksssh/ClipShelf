@@ -826,6 +826,7 @@ function registerIpc() {
     welcome.done(t('welcome.fileText'));
     send('changed', state());
   });
+  handle('downloadUpdate', () => updater?.download() || false);
   handle('installUpdate', (want = true) => {
     if (want && exportJob) throw new Error(t('main.busy'));
     return updater.install(want);

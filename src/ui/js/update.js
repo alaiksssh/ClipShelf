@@ -1,7 +1,9 @@
 // "A new version is available": the same kind of window as "what's new", once per session as soon as
-// a newer version is found, and again from the status bar. While it downloads, a bar shows how far it
-// is; "Installer et redémarrer" then waits for the end, and ClipShelf closes by itself to install it.
-// Closed, the update waits at the bottom right, and goes in by itself when ClipShelf is closed.
+// a newer version is found, and again from the status bar. Nothing is downloaded before "Télécharger".
+// While it downloads, a bar shows how far it is; "Installer et redémarrer" then waits for the end, and
+// ClipShelf closes by itself to install it.
+// Closed, the update waits at the bottom right; once downloaded, it goes in by itself when ClipShelf
+// is closed.
 import { h, icon, button, call, toast } from './dom.js';
 import { t, language } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
@@ -70,7 +72,7 @@ export function openUpdate(app) {
     const key = JSON.stringify([update, app.state.updateNotes]);
     if (key === shown) return;
     shown = key;
-    const { version, ready, waiting, failed } = update;
+    const { version, ready, offered, waiting, failed } = update;
     // A newer version found while this window is open shows here: no second window for it.
     announced = version;
     title.textContent = t(ready ? 'update.title' : 'update.available', { version });
@@ -84,11 +86,28 @@ export function openUpdate(app) {
         list(items),
       ]).filter(Boolean)
       : [h('p', {}, t('update.noNotes'))]));
-    progress.hidden = ready || failed;
+    progress.hidden = ready || offered || failed;
     progress.replaceChildren(percent, bar);
     showShare(updateShare(update));
     note.classList.toggle('update-failed', failed);
-    note.textContent = t(failed ? 'update.failed' : ready ? 'update.later' : waiting ? 'update.waitingNote' : 'update.downloadingNote');
+    note.textContent = t(failed ? 'update.failed' : ready ? 'update.later' : offered ? 'update.offerNote'
+      : waiting ? 'update.waitingNote' : 'update.downloadingNote');
+    if (offered) {
+      const download = button({
+        label: t('update.download'),
+        icon: 'download',
+        class: 'primary',
+        autofocus: true,
+        onClick: async () => {
+          download.disabled = true;
+          // The window then shows the bar of the download, from the new state.
+          const { ok } = await call('downloadUpdate');
+          if (!ok && download.isConnected) download.disabled = false;
+        },
+      });
+      actions.replaceChildren(button({ label: t('update.notNow'), class: 'ghost', onClick: () => dialog.close() }), download);
+      return;
+    }
     const install = button({
       label: t(waiting ? 'update.waiting' : 'update.restartNow'),
       icon: 'refresh',
