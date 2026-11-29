@@ -5,6 +5,7 @@ export const SHORTCUTS = [
     [t('key.space'), t('sc.playPause')],
     ['← →', t('sc.frames')],
     ['Ctrl + ← →', t('sc.skip')],
+    ['Ctrl + M', t('sc.muteAll')],
     [t('key.homeEnd'), t('sc.ends')],
     [t('sc.dragTimeKey'), t('sc.dragTime')],
     [t('sc.clickTimeKey'), t('sc.clickTime')],
@@ -58,5 +59,6 @@ export const SHORTCUTS = [
     ['Ctrl + F', t('lib.find')],
     ['Ctrl + S', t('sc.overwrite')],
     ['Ctrl + E', t('export.title')],
+    ['Ctrl + C', t('sc.discord')],
   ]],
 ];

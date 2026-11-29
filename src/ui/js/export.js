@@ -163,9 +163,10 @@ export function openExport(clip, edit, analysis) {
 /**
  * Exports for Discord and copies the file, ready for Ctrl+V. The compression is chosen first, and
  * nothing starts before "Exporter". `edit` is what the editor shows; from the library it is the saved
- * montage, or the clip with the tracks the editor would turn on.
+ * montage, or the clip with the tracks the editor would turn on. With `now` (Ctrl+C in the library),
+ * it starts at once with the compression used last.
  */
-export function openDiscord(clip, edit = null) {
+export function openDiscord(clip, edit = null, { now = false } = {}) {
   // The sound is analysed while the compression is chosen. Without it, only the first track would be
   // on; with it, silent and repeated tracks stay off.
   const ready = edit ? Promise.resolve(edit)
@@ -201,6 +202,7 @@ export function openDiscord(clip, edit = null) {
   });
   actions.append(cancel, go);
   go.focus();
+  if (now) start();
 
   async function start() {
     picker.disabled = true;

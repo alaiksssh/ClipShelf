@@ -1,6 +1,6 @@
 // The command palette (Ctrl+K): a few letters find a command, a clip, a game, a folder or a tag.
 // Its items are built when it opens and nothing runs while it is closed.
-import { h, icon, call } from './dom.js';
+import { h, icon, call, remember } from './dom.js';
 import { t, language } from './i18n.js';
 import * as format from './format.js';
 import { rankItems } from '/shared/palette.mjs';
@@ -11,6 +11,7 @@ import { openStorage } from './storage.js';
 import { openAddGame } from './addGame.js';
 import { openDuplicates } from './duplicates.js';
 import { openNews } from './news.js';
+import { openDiscord } from './export.js';
 
 function itemsOf(app) {
   const { library, editor } = app;
@@ -27,12 +28,22 @@ function itemsOf(app) {
     command('save', t('overwrite.go'), () => editor.overwrite(), 'Ctrl+S'),
     command('back', t('palette.backToClips'), () => app.closeClip(), t('key.escape')),
     command('cornersOut', t('palette.videoFull'), () => editor.setVideoOnly(true), 'F11'),
+    remember('muted', false) || remember('volume', 1) === 0
+      ? command('volume', t('sound.unmute'), () => editor.toggleSound(), 'Ctrl+M')
+      : command('muted', t('sound.mute'), () => editor.toggleSound(), 'Ctrl+M'),
   ];
+  // The clip selected in the library, as Ctrl+C sends it.
+  const selected = !editor.clip && library.selection().filter((clip) => !clip.broken);
+  const sending = selected?.length === 1 && [{
+    ...command('discord', t('discord.export'), () => openDiscord(selected[0], null, { now: true }), 'Ctrl+C'),
+    detail: format.title(selected[0]),
+  }];
   const gameNames = [...new Map([...clips.map((clip) => clip.game), ...games.map((game) => game.name)]
     .filter(Boolean).map((name) => [name.toLowerCase(), name])).values()];
   const tagNames = [...new Set([...tags, ...clips.flatMap((clip) => clip.tags)])];
   return [
     ...(editing || []),
+    ...(sending || []),
     command('grid', t('lib.allClips'), inLibrary(() => library.clearFilters())),
     command('heart', t('lib.favorites'), inLibrary(() => library.showView('favorites'))),
     command('list', t('lib.listView'), inLibrary(() => library.setLayout('list'))),

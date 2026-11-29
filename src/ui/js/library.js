@@ -1011,6 +1011,7 @@ export class Library {
           icon: 'discord',
           label: t('discord.export'),
           detail: t('discord.ready'),
+          hint: 'Ctrl+C',
           run: () => openDiscord(clip),
         },
         clips.some(compressible) && {
@@ -1089,7 +1090,11 @@ export class Library {
       return;
     }
     const clips = this.selection();
-    if (key === 'f2' && clips.length === 1) {
+    // Ctrl+C copies a clip the way it is pasted into Discord: exported for it, then put on the clipboard.
+    if (event.ctrlKey && key === 'c' && clips.length === 1 && !clips[0].broken) {
+      event.preventDefault();
+      openDiscord(clips[0], null, { now: true });
+    } else if (key === 'f2' && clips.length === 1) {
       event.preventDefault();
       this.app.actions.name(clips[0]);
     } else if (key === 't' && !event.ctrlKey && clips.length) {

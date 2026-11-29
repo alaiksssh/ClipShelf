@@ -144,7 +144,7 @@
   bottom: 0;
   left: 0;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: 14px;
   padding: 44px 18px 12px;
@@ -175,7 +175,8 @@
 }
 .video-transport .play .icon { width: 18px; height: 18px; }
 .video-time { grid-row: 2; grid-column: 2; font-size: 13px; font-variant-numeric: tabular-nums; }
-.video-controls > .btn { grid-row: 2; grid-column: 4; }
+.video-controls > .btn { grid-row: 2; grid-column: 5; }
+.video-controls > .btn.sound { grid-column: 4; }
 
 .seek {
   position: relative;
@@ -482,6 +483,8 @@ body.video-only #editor { height: 100%; }
 .context .volume-control .icon { width: 16px; height: 16px; }
 .context .piece-volume { width: 96px; flex: none; }
 .options > .icon { color: var(--dim); }
+/* Muted playback stands out, so silence is never taken for a clip without sound. */
+.options .sound.off { color: var(--warn); }
 
 /* Timeline: lanes are painted on canvases as wide as the view. */
 .timeline {
