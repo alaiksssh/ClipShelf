@@ -14,7 +14,7 @@ import { openExport, openOverwrite, openDiscord } from './export.js';
 import { Moments } from './moments.js';
 import { NAME_LENGTH } from '/shared/moments.mjs';
 import { VIDEO_KINDS, DURATIONS, DEFAULT_DURATION, transitionsOf } from '/shared/transitions.mjs';
-import { categoryColor, pickCategory } from './categories.js';
+import { categoryColor, categoryIcon, pickCategory } from './categories.js';
 import { t } from './i18n.js';
 import { VideoAlone } from './videoAlone.js';
 import { actionOf, hintOf } from './keys.js';
@@ -57,6 +57,8 @@ export class Editor {
 
   open(clip, order = [], { play = false } = {}) {
     this.teardown();
+    // Watched, also when reached with the arrows from another clip: no longer new.
+    if (clip.isNew) call('update', [clip.id], { seen: true });
     this.clip = clip;
     this.order = order;
     this.analysis = null;
@@ -214,11 +216,11 @@ export class Editor {
     this.title.textContent = format.title(clip);
     this.titleField.dataset.tip = `${t('editor.nameHint')}\n${clip.path}`;
 
-    const { categories = [] } = this.app.state;
     this.categoryButton.style.setProperty('--tint',
-      clip.category ? `var(--${categoryColor(categories, clip.category)})` : 'var(--dim)');
+      clip.category ? `var(--${categoryColor(this.app.state, clip.category)})` : 'var(--dim)');
     this.categoryButton.classList.toggle('set', Boolean(clip.category));
-    this.categoryButton.replaceChildren(icon('category'), h('span', {}, clip.category || t('categories.title')));
+    this.categoryButton.replaceChildren(icon(clip.category ? categoryIcon(this.app.state, clip.category) : 'category'),
+      h('span', {}, clip.category || t('categories.title')));
     this.categoryButton.dataset.tip = clip.category ? t('editor.categoryOf', { name: clip.category }) : t('editor.fileIn');
     this.tagsButton.classList.toggle('set', clip.tags.length > 0);
     this.tagsButton.style.setProperty('--tint', clip.tags.length ? 'var(--accent)' : 'var(--dim)');

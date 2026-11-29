@@ -40,15 +40,27 @@ function sections(text) {
   return found.filter((section) => section.items.length);
 }
 
-/**
- * The news to show in `language`: the list under its heading, else the first list, else none.
- * `notes` is what electron-updater gives: a string, or a list of { version, note }.
- */
-export function notesFor(notes, language) {
-  // A list holds every version since the one running, the newest first: its news are the ones shown.
-  const text = Array.isArray(notes) ? notes[0]?.note || '' : String(notes || '');
-  const found = sections(text);
+/** The news of one release in `language`: the list under its heading, else the first list, else none. */
+function itemsOf(text, language) {
+  const found = sections(String(text || ''));
   const heading = HEADINGS[language];
   const mine = found.find((section) => heading && section.heading.toLowerCase().includes(heading.toLowerCase()));
   return (mine || found[0])?.items ?? [];
+}
+
+/**
+ * The news of every version since the one running, the newest first: [{ version, items }]. `notes`
+ * is what electron-updater gives: a string for one release (its version is then null), or with
+ * fullChangelog a list of { version, note }. Versions with nothing readable are left out.
+ */
+export function versionNotes(notes, language) {
+  const list = Array.isArray(notes) ? notes : [{ version: null, note: notes }];
+  return list
+    .map((release) => ({ version: release?.version ?? null, items: itemsOf(release?.note, language) }))
+    .filter((release) => release.items.length);
+}
+
+/** The news of the newest version only. */
+export function notesFor(notes, language) {
+  return Array.isArray(notes) ? itemsOf(notes[0]?.note, language) : itemsOf(notes, language);
 }

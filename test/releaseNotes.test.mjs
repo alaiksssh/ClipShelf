@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { notesFor, HEADINGS } from '../src/shared/releaseNotes.mjs';
+import { notesFor, versionNotes, HEADINGS } from '../src/shared/releaseNotes.mjs';
 
 // As GitHub renders the notes that publish.cjs writes.
 const HTML = `<h3>Nouveautés</h3>
@@ -43,4 +43,16 @@ test('no notes, or nothing readable in them: nothing', () => {
 test('tags and entities never pass through', () => {
   const [item] = notesFor('<ul><li><img src=x onerror="alert(1)">A &lt;b&gt; &#233;t&#xE9;</li></ul>', 'fr');
   assert.equal(item, 'A <b> été');
+});
+
+test('every version skipped has its own news, the newest first, the empty ones left out', () => {
+  const notes = [
+    { version: '1.14.1', note: `<h3>Nouveautés</h3><ul><li>Neuf</li></ul><h3>What's new</h3><ul><li>New</li></ul>` },
+    { version: '1.14.0', note: '<p>No content.</p>' },
+    { version: '1.13.7', note: '<ul><li>Old</li></ul>' },
+  ];
+  assert.deepEqual(versionNotes(notes, 'en'), [{ version: '1.14.1', items: ['New'] }, { version: '1.13.7', items: ['Old'] }]);
+  assert.deepEqual(versionNotes(notes, 'fr')[0], { version: '1.14.1', items: ['Neuf'] });
+  assert.deepEqual(versionNotes('- A', 'fr'), [{ version: null, items: ['A'] }]);
+  assert.deepEqual(versionNotes(null, 'fr'), []);
 });

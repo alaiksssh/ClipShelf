@@ -400,3 +400,67 @@ test('each chosen picture has a cache file of its own, inside the clip', () => {
   assert.deepEqual(derived.thumbOf(clip, 3.25), { time: 3.25, name: 'k-thumb-3250.jpg' });
   assert.deepEqual(derived.thumbOf(clip, 99), { time: 19.75, name: 'k-thumb-19750.jpg' });
 });
+
+test('a category keeps its colour and icon through a rename, and loses them when deleted', () => {
+  const { library, settings } = setup();
+  const organizer = new Organizer({ library, settings });
+  organizer.addCategory('Clips');
+  organizer.addCategory('Fun');
+  assert.deepEqual(organizer.categoryLooks(), {});
+  organizer.setCategoryLook('Clips', { color: 'violet' });
+  organizer.setCategoryLook('Clips', { icon: 'trophy' });
+  assert.throws(() => organizer.setCategoryLook('Clips', { color: 'red; background: url(x)' }));
+  assert.throws(() => organizer.setCategoryLook('Clips', { icon: 'nope' }));
+  assert.deepEqual(organizer.categoryLooks(), { Clips: { color: 'violet', icon: 'trophy' } });
+  organizer.renameCategory('Clips', 'Best of');
+  assert.deepEqual(organizer.categoryLooks(), { 'Best of': { color: 'violet', icon: 'trophy' } });
+  organizer.setCategoryLook('Fun', { color: 'ok' });
+  organizer.renameCategory('Best of', 'fun'); // Merged: Fun keeps its own look.
+  assert.deepEqual(organizer.categoryLooks(), { Fun: { color: 'ok' } });
+  organizer.setCategoryLook('Fun', { color: '' });
+  assert.deepEqual(organizer.categoryLooks(), {});
+  organizer.setCategoryLook('Fun', { color: 'low' });
+  organizer.removeCategory('Fun');
+  assert.deepEqual(organizer.categoryLooks(), {});
+});
+
+test('categories keep the order they are dragged to', () => {
+  const { library, add, settings } = setup();
+  const organizer = new Organizer({ library, settings });
+  for (const name of ['A', 'B', 'C']) organizer.addCategory(name);
+  add('a');
+  library.update(['a'], { category: 'Only on a clip' });
+  organizer.orderCategories(['C', 'A', 'C', 'Unknown']);
+  assert.deepEqual(organizer.categories(), ['C', 'A', 'B', 'Only on a clip']);
+});
+
+test('a tag keeps its colour through a rename, and loses it when deleted', () => {
+  const { library, settings } = setup();
+  const organizer = new Organizer({ library, settings });
+  organizer.addTag('ace');
+  organizer.setTagColor('ace', 'warn');
+  assert.throws(() => organizer.setTagColor('ace', 'pink'));
+  organizer.renameTag('ace', 'clutch');
+  assert.deepEqual(organizer.tagColors(), { clutch: 'warn' });
+  organizer.setTagColor('clutch', '');
+  assert.deepEqual(organizer.tagColors(), {});
+  organizer.setTagColor('clutch', 'ok');
+  organizer.removeTag('clutch');
+  assert.deepEqual(organizer.tagColors(), {});
+});
+
+test('a clip recorded since newSince is new until it is seen; exports never are', () => {
+  const { library, add } = setup();
+  library.settings.data.newSince = 1000;
+  add('old', { date: 999 });
+  add('fresh', { date: 2000 });
+  add('export', { date: 3000 });
+  library.meta.data['export-key'] = { exported: true };
+  const isNew = () => Object.fromEntries(library.list().map((clip) => [clip.id, clip.isNew]));
+  assert.deepEqual(isNew(), { old: false, fresh: true, export: false });
+  library.update(['fresh'], { seen: true });
+  assert.deepEqual(isNew(), { old: false, fresh: false, export: false });
+  delete library.settings.data.newSince;
+  add('later', { date: 5000 });
+  assert.equal(isNew().later, false, 'nothing is new before the first start that knows it');
+});

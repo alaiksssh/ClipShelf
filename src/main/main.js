@@ -159,6 +159,8 @@ function state() {
     theme: settings.data.theme || 'grey',
     accent: settings.data.accent || 'cyan',
     categories: organizer.categories(),
+    categoryLooks: organizer.categoryLooks(),
+    tagColors: organizer.tagColors(),
     tags: organizer.createdTags(),
     logos: icons.list(),
     detection: { on: detectionOn(), ...detector.status() },
@@ -656,6 +658,9 @@ function registerIpc() {
   handle('addCategory', (name) => organizer.addCategory(name));
   handle('renameCategory', (from, to) => organizer.renameCategory(from, to));
   handle('removeCategory', (name) => organizer.removeCategory(name));
+  handle('setCategoryLook', (name, change) => organizer.setCategoryLook(name, change));
+  handle('orderCategories', (names) => organizer.orderCategories(names));
+  handle('setTagColor', (tag, color) => organizer.setTagColor(tag, color));
   handle('addTag', (name) => organizer.addTag(name));
   handle('renameTag', (from, to) => organizer.renameTag(from, to));
   handle('removeTag', (name) => organizer.removeTag(name));
@@ -979,6 +984,8 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     // What is new is said once per version, to those who used an older one; the welcome screen
     // speaks to the others. CLIPSHELF_NEWS=off keeps it away from the checks.
     if (welcome.needed || process.env.CLIPSHELF_NEWS === 'off') settings.data.seenVersion = app.getVersion();
+    // Clips recorded from now on are new until opened; those already there are not.
+    if (!Number.isFinite(settings.data.newSince)) settings.data.newSince = Date.now();
     settings.save();
     meta = new Store(path.join(data, 'clips.json'), {}, { backups: BACKUP_DAYS });
     index = new Store(path.join(data, 'index.json'));

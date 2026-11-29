@@ -26,7 +26,7 @@ test('an export holds what the user made, not what belongs to this PC', () => {
 test('an import only adds: what this PC holds stays', () => {
   const home = pc({
     k1: { title: 'Mine', tags: ['a'], moments: { detected: 2, items: [{ id: 1, kind: 'mark', time: 4 }] } },
-  }, { categories: ['Top'], games: [{ name: 'Valorant' }], exportPresets: [{ id: 'user:m', name: 'Pote', mode: 'size', targetMB: 25 }] });
+  }, { categories: ['Top'], categoryLooks: { Top: { color: 'ok' } }, tagColors: { a: 'low' }, games: [{ name: 'Valorant' }], exportPresets: [{ id: 'user:m', name: 'Pote', mode: 'size', targetMB: 25 }] });
   const file = {
     format: 'clipshelf-data',
     clips: {
@@ -34,7 +34,7 @@ test('an import only adds: what this PC holds stays', () => {
       k2: { title: 'New', original: { file: 'E:/x' } },
       __proto__: { title: 'bad' },
     },
-    settings: { categories: ['Top', 'Fun'], games: [{ name: 'valorant' }, { name: 'Minecraft' }], exportPresets: [{ id: 'user:t', name: 'pote', mode: 'quality' }, { id: 'user:u', name: 'Yt' }], folders: ['Z:/'] },
+    settings: { categories: ['Top', 'Fun'], categoryLooks: { Top: { color: 'low', icon: 'star' }, Fun: { color: 'violet' } }, tagColors: { a: 'ok', b: 'net' }, games: [{ name: 'valorant' }, { name: 'Minecraft' }], exportPresets: [{ id: 'user:t', name: 'pote', mode: 'quality' }, { id: 'user:u', name: 'Yt' }], folders: ['Z:/'] },
   };
   const counts = mergeImport(file, { ...home, cleanPresets, cleanShortcuts: same });
   assert.deepEqual(counts, { added: 1, merged: 1, settings: true });
@@ -46,6 +46,8 @@ test('an import only adds: what this PC holds stays', () => {
   assert.deepEqual(home.meta.data.k2, { title: 'New' });
   assert.equal(Object.getPrototypeOf(home.meta.data), Object.prototype);
   assert.deepEqual(home.settings.data.categories, ['Top', 'Fun']);
+  assert.deepEqual(home.settings.data.categoryLooks, { Top: { color: 'ok' }, Fun: { color: 'violet' } }, 'the look of this PC wins');
+  assert.deepEqual(home.settings.data.tagColors, { a: 'low', b: 'net' });
   assert.deepEqual(home.settings.data.games.map((g) => g.name), ['Valorant', 'Minecraft']);
   assert.deepEqual(home.settings.data.folders, ['D:/Clips']);
   const pote = home.settings.data.exportPresets.find((p) => p.name.toLowerCase() === 'pote');

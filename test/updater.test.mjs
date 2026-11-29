@@ -96,21 +96,21 @@ test('an update is shown from the moment it is found, with the share of its down
   assert.equal(told.installs.length, 0, 'nothing installs by itself before the quit');
 });
 
-test('install asked during the download waits for its end, then closes the app', () => {
+test('install asked during the download waits for its end, then closes the app', async () => {
   const { updater, events, told } = fakeUpdater();
-  assert.equal(updater.install(), false, 'nothing found');
+  assert.equal(await updater.install(), false, 'nothing found');
   events.emit('update-available', { version: '9.9.9' });
-  assert.equal(updater.install(), 'waiting');
+  assert.equal(await updater.install(), 'waiting');
   assert.equal(updater.status().waiting, true);
   assert.equal(told.installs.length, 0);
-  assert.equal(updater.install(false), false, 'the wait can be cancelled');
+  assert.equal(await updater.install(false), false, 'the wait can be cancelled');
   assert.equal(updater.status().waiting, false);
   updater.install();
   events.emit('update-downloaded', { version: '9.9.9' });
   assert.deepEqual(told.installs, [{ silent: false, run: true }], 'installed with its progress, then reopened');
 });
 
-test('a download that fails stops the wait, and the next check tries again', () => {
+test('a download that fails stops the wait, and the next check tries again', async () => {
   const { updater, events, told } = fakeUpdater();
   let checks = 0;
   updater.updater.checkForUpdates = () => { checks += 1; return Promise.resolve(); };
@@ -126,7 +126,7 @@ test('a download that fails stops the wait, and the next check tries again', () 
     console.warn = warn;
   }
   assert.deepEqual({ ...updater.status() }, { version: '9.9.9', ready: false, share: 0, waiting: false, failed: true });
-  assert.equal(updater.install(), false, 'nothing to wait for');
+  assert.equal(await updater.install(), false, 'nothing to wait for');
   updater.check();
   assert.equal(checks, 1);
   events.emit('update-available', { version: '9.9.9' });
@@ -150,4 +150,71 @@ test('a start during an install gives way, except the one the installer makes at
   assert.equal(startBlocked({ packaged: true, argv: [exe, '--updated'], installing: running }), false, 'opened by the installer');
   assert.equal(startBlocked({ packaged: true, argv: [exe], installing: () => false }), false, 'no install');
   assert.equal(startBlocked({ packaged: false, argv: [exe], installing: running }), false, 'from the sources');
+});
+
+test('a newer version found after a download replaces it, so the latest is installed', async () => {
+  const { updater, events, told } = fakeUpdater();
+  events.emit('update-available', { version: '1.13.7' });
+  events.emit('update-downloaded', { version: '1.13.7' });
+  let checks = 0;
+  updater.updater.checkForUpdates = () => {
+    checks += 1;
+    events.emit('update-available', { version: '1.14.0', releaseNotes: 'new' });
+    return Promise.resolve({ downloadPromise: new Promise(() => {}) });
+  };
+  updater.check();
+  assert.equal(checks, 1, 'looked for again while a version waits');
+  assert.deepEqual(updater.status(), { version: '1.14.0', ready: false, share: 0, waiting: false, failed: false });
+  assert.equal(updater.notes, 'new');
+  events.emit('update-downloaded', { version: '1.14.0' });
+  assert.equal(updater.status().version, '1.14.0');
+  assert.equal(told.installs.length, 0);
+});
+
+test('install looks for a newer version first, and waits for its download', async () => {
+  const { updater, events, told } = fakeUpdater();
+  events.emit('update-available', { version: '1.13.7' });
+  events.emit('update-downloaded', { version: '1.13.7' });
+  updater.updater.checkForUpdates = () => {
+    events.emit('update-available', { version: '1.14.0' });
+    return Promise.resolve({ downloadPromise: new Promise(() => {}) });
+  };
+  assert.equal(await updater.install(), 'waiting');
+  assert.equal(told.installs.length, 0, 'the older one is not installed');
+  events.emit('update-downloaded', { version: '1.14.0' });
+  assert.deepEqual(told.installs, [{ silent: false, run: true }]);
+  assert.equal(updater.status().version, '1.14.0');
+});
+
+test('install of the newest version waits for the check of its file, then goes in', async () => {
+  const { updater, events, told } = fakeUpdater();
+  events.emit('update-available', { version: '1.14.0' });
+  events.emit('update-downloaded', { version: '1.14.0' });
+  let checked = false;
+  updater.updater.checkForUpdates = () => {
+    events.emit('update-available', { version: '1.14.0' });
+    const downloadPromise = Promise.resolve().then(() => {
+      checked = true;
+      events.emit('update-downloaded', { version: '1.14.0' });
+    });
+    return Promise.resolve({ downloadPromise });
+  };
+  assert.equal(await updater.install(), true);
+  assert.equal(checked, true, 'its file was checked before the install');
+  assert.deepEqual(told.installs, [{ silent: false, run: true }]);
+});
+
+test('install goes in with the version it has when the check fails', async () => {
+  const { updater, events, told } = fakeUpdater();
+  events.emit('update-available', { version: '1.14.0' });
+  events.emit('update-downloaded', { version: '1.14.0' });
+  updater.updater.checkForUpdates = () => Promise.reject(new Error('net::ERR_INTERNET_DISCONNECTED'));
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await updater.install(), true);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(told.installs.length, 1);
 });
