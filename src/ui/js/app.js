@@ -9,6 +9,7 @@ import { createStatus } from './status.js';
 import { openPalette } from './palette.js';
 import { openNews } from './news.js';
 import { announceUpdate } from './update.js';
+import { setShortcuts } from './keys.js';
 
 const listeners = new Set();
 
@@ -48,7 +49,8 @@ app.library = library;
 app.editor = editor;
 
 function receive(state) {
-  if (state.theme !== app.state.theme) applyTheme(state.theme);
+  if (state.theme !== app.state.theme || state.accent !== app.state.accent) applyTheme(state.theme, state.accent);
+  setShortcuts(state.shortcuts);
   app.state = state;
   for (const listener of [...listeners]) listener();
   announceUpdate(app);

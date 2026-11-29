@@ -7,7 +7,11 @@ import { KINDS, countMoments, multiKill } from '/shared/moments.mjs';
 import { OTHER } from '/shared/gameList.mjs';
 import { gameBadge } from './gameBadge.js';
 import { openStorage } from './storage.js';
+import { openStats } from './stats.js';
 import { openDuplicates } from './duplicates.js';
+import { openCheck, openRepair } from './repair.js';
+import { openQueue } from './queue.js';
+import { actionOf, hintOf } from './keys.js';
 import { compressible } from '/shared/storage.mjs';
 import { categoryColor, pickCategory } from './categories.js';
 import { startDrag } from './dragDrop.js';
@@ -210,6 +214,7 @@ export class Library {
         h('div', { class: 'brand' }, h('img', { src: 'icon.png', alt: '' }), 'ClipShelf', version),
         h('div', { class: 'spacer' }),
         button({ icon: 'search', title: t('palette.button'), class: 'ghost palette-open', onClick: () => openPalette(this.app) }),
+        button({ icon: 'chart', title: t('stats.title'), class: 'ghost', onClick: () => openStats(this.app) }),
         button({ icon: 'drive', title: t('storage.title'), class: 'ghost', onClick: () => openStorage(this.app) }),
         button({ icon: 'refresh', title: t('lib.refresh'), class: 'ghost', onClick: () => call('rescan') }),
         button({ icon: 'gear', title: t('settings.title'), class: 'ghost', onClick: () => openSettings(this.app) })),
@@ -706,6 +711,7 @@ export class Library {
     let status = null;
     if (clip.busy) status = [t('card.writing'), 'refresh'];
     else if (clip.broken) status = [t('card.broken'), 'close'];
+    else if (clip.damaged) status = [t('card.damaged'), 'warning'];
     else if (clip.edit) status = [t('card.edited'), 'scissors'];
     else if (clip.exported) status = [t('card.export'), 'output'];
 
@@ -973,20 +979,20 @@ export class Library {
         {
           icon: 'heart',
           tint: 'liked',
-          hint: 'F',
+          hint: hintOf('favorite'),
           label: clips.every((c) => c.favorite) ? t('lib.unfavorite') : t('lib.addFavorite'),
           run: () => actions.favorite(clips),
         },
         '-',
-        one && { icon: 'title', label: t('lib.name'), hint: 'F2', run: () => actions.name(clip) },
+        one && { icon: 'title', label: t('lib.name'), hint: hintOf('rename'), run: () => actions.name(clip) },
         {
           icon: 'category',
           label: t('lib.categoryMenu'),
-          hint: 'C',
+          hint: hintOf('category'),
           run: () => pickCategory(this.app, clips, { x: event.clientX, y: event.clientY }),
         },
         { icon: 'game', label: t('lib.chooseGame'), run: () => actions.game(clips) },
-        { icon: 'tag', label: t('lib.tagsMenu'), hint: 'T', run: () => actions.tag(clips) },
+        { icon: 'tag', label: t('lib.tagsMenu'), hint: hintOf('tags'), run: () => actions.tag(clips) },
         clips.some((c) => c.moments.some((m) => m.kind !== 'mark')) && {
           icon: 'crosshair',
           label: clips.every((c) => c.hideTallies) ? t('lib.showTallies') : t('lib.hideTallies'),
@@ -1007,11 +1013,17 @@ export class Library {
         one && { icon: 'pencil', label: t('lib.renameFile'), run: () => actions.rename(clip) },
         one && { icon: 'folder', label: t('lib.reveal'), run: () => actions.reveal(clip) },
         one && { icon: 'copy', label: t('lib.copyPath'), run: () => actions.copyPath(clip) },
+        clips.some((c) => !c.busy && !c.broken) && {
+          icon: 'queue',
+          label: one ? t('queue.menuOne') : t('queue.menu'),
+          detail: t('queue.menuDetail'),
+          run: () => openQueue(this.app, clips.map((c) => c.id)),
+        },
         one && {
           icon: 'discord',
           label: t('discord.export'),
           detail: t('discord.ready'),
-          hint: 'Ctrl+C',
+          hint: hintOf('discord'),
           run: () => openDiscord(clip),
         },
         clips.some(compressible) && {
@@ -1025,6 +1037,19 @@ export class Library {
           label: t('dup.menu'),
           detail: one ? t('dup.menuDetail', { time: format.seconds(clip.duplicate.shared) }) : undefined,
           run: () => openDuplicates(this.app, clips.map((c) => c.id)),
+        },
+        clips.some((c) => c.damaged) && {
+          icon: 'wrench',
+          tint: 'low',
+          label: t('repair.menu'),
+          detail: t('repair.menuDetail'),
+          run: () => openRepair(this.app, clips.filter((c) => c.damaged).map((c) => c.id)),
+        },
+        clips.some((c) => !c.busy && !c.broken) && {
+          icon: 'check',
+          label: t('check.menu'),
+          detail: t('check.menuDetail'),
+          run: () => openCheck(this.app, clips.map((c) => c.id)),
         },
         one && clip.hasPrevious && {
           icon: 'history',
@@ -1090,25 +1115,26 @@ export class Library {
       return;
     }
     const clips = this.selection();
+    const action = actionOf(event, 'library');
     // Ctrl+C copies a clip the way it is pasted into Discord: exported for it, then put on the clipboard.
-    if (event.ctrlKey && key === 'c' && clips.length === 1 && !clips[0].broken) {
+    if (action === 'discord' && clips.length === 1 && !clips[0].broken) {
       event.preventDefault();
       openDiscord(clips[0], null, { now: true });
-    } else if (key === 'f2' && clips.length === 1) {
+    } else if (action === 'rename' && clips.length === 1) {
       event.preventDefault();
       this.app.actions.name(clips[0]);
-    } else if (key === 't' && !event.ctrlKey && clips.length) {
+    } else if (action === 'tags' && clips.length) {
       event.preventDefault();
       this.app.actions.tag(clips);
-    } else if (key === 'c' && !event.ctrlKey && clips.length) {
+    } else if (action === 'category' && clips.length) {
       event.preventDefault();
       const place = this.pointer
         ? { ...this.pointer, keyboard: true }
         : { anchor: this.bar.querySelector('.pick-category'), keyboard: true };
       pickCategory(this.app, clips, place);
-    } else if (key === 'escape') this.select([]);
+    } else if (action === 'favorite' && clips.length) this.app.actions.favorite(clips);
+    else if (key === 'escape') this.select([]);
     else if (key === 'enter' && event.target.matches('.card, .list-row')) this.open(this.focused);
-    else if (key === 'f' && clips.length) this.app.actions.favorite(clips);
     else if (key === 'delete' && clips.length) this.app.actions.trash(clips);
   }
 

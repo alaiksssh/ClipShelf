@@ -1,5 +1,5 @@
 import { h, button, icon, call, remember, store, toast } from './dom.js';
-import { THEMES } from './themes.js';
+import { THEME_BASES, THEME_ACCENTS } from './themes.js';
 import { dropdown } from './menu.js';
 import { gameBadge } from './gameBadge.js';
 import * as format from './format.js';
@@ -178,21 +178,41 @@ export function openSettings(app) {
     onChange: (event) => call('setDetection', event.currentTarget.checked),
   });
 
-  const themes = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('settings.theme') });
-  const renderThemes = () => themes.replaceChildren(...THEMES.map((theme) => {
-    const on = (app.state.theme || 'periph') === theme.id;
-    const { bg, surface, accent, text } = theme.colors;
-    return h('button', {
-      class: `theme ${on ? 'active' : ''}`,
-      role: 'radio',
-      'aria-checked': String(on),
-      title: theme.detail || theme.name,
-      onClick: () => call('setTheme', theme.id),
-    },
-    h('span', { class: 'theme-preview', style: { '--a': bg, '--b': surface, '--c': accent, '--d': text } },
-      h('i'), h('i'), h('i')),
-    h('span', {}, theme.name));
-  }));
+  // A background, then a main colour: the previews show the background with the colour chosen.
+  const themes = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('settings.background') });
+  const accents = h('div', { class: 'accents', role: 'radiogroup', 'aria-label': t('settings.accent') });
+  const renderThemes = () => {
+    const accent = THEME_ACCENTS.find((item) => item.id === app.state.accent) || THEME_ACCENTS[0];
+    themes.replaceChildren(...THEME_BASES.map((theme) => {
+      const on = (app.state.theme || 'grey') === theme.id;
+      const { bg, surface, text } = theme.colors;
+      const tone = theme.id === 'light' ? accent.light : accent.dark;
+      return h('button', {
+        class: `theme ${on ? 'active' : ''}`,
+        role: 'radio',
+        'aria-checked': String(on),
+        'data-theme': theme.id,
+        title: theme.name,
+        onClick: () => call('setTheme', theme.id),
+      },
+      h('span', { class: 'theme-preview', style: { '--a': bg, '--b': surface, '--c': tone, '--d': text } },
+        h('i'), h('i'), h('i')),
+      h('span', {}, theme.name));
+    }));
+    accents.replaceChildren(...THEME_ACCENTS.map((item) => {
+      const on = accent.id === item.id;
+      return h('button', {
+        class: `accent ${on ? 'active' : ''}`,
+        role: 'radio',
+        'aria-checked': String(on),
+        'aria-label': item.name,
+        'data-accent': item.id,
+        title: item.name,
+        style: { '--swatch': (app.state.theme === 'light' ? item.light : item.dark) },
+        onClick: () => call('setAccent', item.id),
+      });
+    }));
+  };
 
   const render = () => {
     renderThemes();
@@ -219,6 +239,18 @@ export function openSettings(app) {
       }));
     }));
     exportPath.textContent = app.state.exportDir;
+  };
+
+  const dataNote = h('p', { class: 'data-note', hidden: true });
+  const transfer = async (method) => {
+    const { ok, value, error } = await call(method);
+    if (ok && !value) return; // Cancelled in the file dialog.
+    dataNote.hidden = false;
+    if (!ok) dataNote.textContent = error;
+    else if (method === 'exportData') dataNote.textContent = t('data.exported', { count: value.clips, file: value.file });
+    else dataNote.textContent = value.added || value.merged || value.settings
+      ? t('data.imported', { added: value.added, merged: value.merged })
+      : t('data.nothingNew');
   };
 
   const dialog = openDialog(
@@ -263,9 +295,19 @@ export function openSettings(app) {
         h('small', {}, t('settings.detectText'))),
       detection),
     h('h3', {}, t('settings.theme')),
-    themes,
+    h('div', { class: 'stack' }, t('settings.background'), themes),
+    h('div', { class: 'stack' }, t('settings.accent'), accents),
     h('h3', {}, t('shortcuts.title')),
-    button({ icon: 'keyboard', label: t('settings.showShortcuts'), onClick: () => call('showShortcuts') }),
+    h('div', { class: 'settings-buttons' },
+      button({ icon: 'keyboard', label: t('settings.showShortcuts'), onClick: () => call('showShortcuts') }),
+      // Loaded when asked: that dialog is built from this module's own helpers.
+      button({ icon: 'pencil', label: t('keys.title'), onClick: () => import('./keysDialog.js').then((module) => module.openKeys(app)) })),
+    h('h3', {}, t('data.title')),
+    h('p', { class: 'settings-text' }, t('data.text')),
+    h('div', { class: 'settings-buttons' },
+      button({ icon: 'download', label: t('data.export'), onClick: () => transfer('exportData') }),
+      button({ icon: 'upload', label: t('data.import'), onClick: () => transfer('importData') })),
+    dataNote,
     h('div', { class: 'dialog-actions' },
       button({ label: t('common.close'), class: 'primary', autofocus: true, onClick: () => dialog.close() })),
   );

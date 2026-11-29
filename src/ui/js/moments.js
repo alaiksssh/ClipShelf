@@ -6,6 +6,7 @@ import * as format from './format.js';
 import { VIDEO, pieceAt, sourceAt, EPS } from '/shared/pieces.mjs';
 import { KINDS, NAME_LENGTH, MARK_COLORS, colorOf, labelOf, placeMoments, roundOf } from '/shared/moments.mjs';
 import { t } from './i18n.js';
+import { hintOf } from './keys.js';
 
 const SUGGESTIONS = ['Ace', 'Clutch', 'Flick', 'One tap', 'Wallbang', 'Fail'];
 
@@ -133,7 +134,7 @@ export class Moments {
           run: () => this.go(item),
         })),
         '-',
-        { icon: 'flag', tint: 'warn', label: t('editor.markHere'), hint: 'B', run: () => this.mark() },
+        { icon: 'flag', tint: 'warn', label: t('editor.markHere'), hint: hintOf('mark'), run: () => this.mark() },
         valorant && clip.detected && { icon: 'refresh', label: t('moments.detectAgain'), run: () => this.detectAgain() },
       ],
     });

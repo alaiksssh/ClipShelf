@@ -149,3 +149,97 @@ test('the volume of one piece of sound changes that piece only', async (t) => {
   assert.ok(before > 0.05, `the first piece plays as recorded: ${before}`);
   assert.ok(Math.abs(after / before - 0.25) < 0.03, `the second plays at 25 %: ${after / before}`);
 });
+
+test('a preset brings the picture down, never up', async (t) => {
+  const { clip, edit } = await setup(t);
+  const run = async (request) => {
+    const target = path.join(os.tmpdir(), `clipshelf-preset-${process.pid}-${Date.now()}.mp4`);
+    const log = [];
+    await exportClip(clip, { mode: 'quality', separate: false, edit, ...request }, {
+      save: async (out) => fs.promises.copyFile(out, target),
+      onLog: (text) => log.push(text),
+    });
+    const info = await probe(target);
+    fs.rmSync(target, { force: true });
+    return { info, log };
+  };
+  const small = await run({ height: 480, fps: 30 });
+  assert.deepEqual([small.info.width, small.info.height], [854, 480]);
+  assert.ok(small.log.some((line) => line.includes('854×480')), small.log.join('\n'));
+  // A copy asked with a smaller picture is encoded instead.
+  const copied = await run({ mode: 'copy', height: 480 });
+  assert.equal(copied.info.height, 480);
+  // Bigger than the clip: it keeps its size.
+  const same = await run({ height: 1080, fps: 60 });
+  assert.deepEqual([same.info.width, same.info.height], [1280, 720]);
+  assert.ok(Math.abs(same.info.fps - 30) < 0.1, `fps ${same.info.fps}`);
+});
+
+test('an extract of the queue is named after its moment and never replaces a file', async (t) => {
+  const { clip, edit } = await setup(t);
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipshelf-queue-'));
+  t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
+  const zone = { ...edit, zone: [1, 2.5] };
+  const first = await exportClip(clip, { mode: 'auto', edit: zone }, { outDir, name: 'clip - 0m01s' });
+  const second = await exportClip(clip, { mode: 'auto', edit: zone }, { outDir, name: 'clip - 0m01s' });
+  assert.deepEqual([path.basename(first.path), path.basename(second.path)], ['clip - 0m01s.mp4', 'clip - 0m01s 2.mp4']);
+  const info = await probe(first.path);
+  assert.ok(Math.abs(info.duration - 1.5) < 0.15, `duration ${info.duration}`);
+});
+
+test('music plays from its place, mixed in or on a track of its own', async (t) => {
+  const { createHash } = await import('node:crypto');
+  const { setMusicDir } = require('../src/main/exporter');
+  const { clip, edit } = await setup(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipshelf-music-'));
+  t.after(() => {
+    setMusicDir(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const source = path.join(dir, 'song.mp3');
+  await ffmpeg(['-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=10', '-c:a', 'libmp3lame', '-y', source]);
+  const file = `${createHash('sha1').update(fs.readFileSync(source)).digest('hex')}.mp3`;
+  fs.renameSync(source, path.join(dir, file));
+  setMusicDir(dir);
+  const music = [{ id: 1, file, name: 'song', duration: 10, at: 2, from: 0, to: 10, volume: 1 }];
+
+  // Loudness of the exported sound before and after the music starts, every track of the clip off.
+  const loudness = async (target, from, length, stream = 0) => {
+    const raw = await ffmpeg(['-ss', String(from), '-t', String(length), '-i', target, '-map', `0:a:${stream}`, '-ac', '1', '-ar', '8000', '-f', 'f32le', '-']);
+    // Copied: a Float32Array needs its bytes aligned on 4.
+    const samples = new Float32Array(Uint8Array.from(raw.subarray(0, raw.length - (raw.length % 4))).buffer);
+    const peak = samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    return peak > 0 ? 20 * Math.log10(peak) : -100;
+  };
+  const silent = { ...edit, tracks: edit.tracks.map((track) => ({ ...track, on: false })), music };
+  const target = path.join(dir, 'alone.mp4');
+  const log = [];
+  await exportClip(clip, { mode: 'quality', edit: silent }, {
+    save: async (out) => fs.promises.copyFile(out, target),
+    onLog: (text) => log.push(text),
+  });
+  const info = await probe(target);
+  assert.equal(info.audio.length, 1);
+  assert.ok(Math.abs(info.duration - clip.duration) < 0.15, `music never makes the montage longer: ${info.duration}`);
+  assert.ok(await loudness(target, 0.2, 1.5) < -60, 'silent before the music');
+  assert.ok(await loudness(target, 2.3, 1.2) > -20, 'heard after its start');
+
+  // Tracks apart: the music gets its own, named.
+  const apart = path.join(dir, 'apart.mp4');
+  await exportClip(clip, { mode: 'quality', separate: true, edit: { ...edit, music } }, {
+    save: async (out) => fs.promises.copyFile(out, apart),
+  });
+  const tracks = await probe(apart);
+  assert.equal(tracks.audio.length, 3);
+  assert.equal(tracks.audio[2].name, 'Musique');
+
+  // A file missing from this PC is left out, and the log says so.
+  const lost = path.join(dir, 'lost.mp4');
+  const lostLog = [];
+  await exportClip(clip, { mode: 'quality', edit: { ...silent, music: [{ ...music[0], file: `${'0'.repeat(40)}.mp3`, name: 'perdu' }] } }, {
+    save: async (out) => fs.promises.copyFile(out, lost),
+    onLog: (text) => lostLog.push(text),
+  });
+  assert.ok(lostLog.some((line) => line.includes('perdu')), lostLog.join('\n'));
+  assert.equal((await probe(lost)).audio.length, 0);
+});

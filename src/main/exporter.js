@@ -1,5 +1,5 @@
 const fs = require('node:fs/promises');
-const { constants } = require('node:fs');
+const { constants, existsSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ffmpeg } = require('./ffmpeg');
@@ -21,6 +21,12 @@ const COPYABLE = new Set(['h264', 'hevc', 'av1']);
 const FRAME_RATES = [24, 25, 30, 50, 60, 75, 90, 100, 120, 144, 165, 240];
 
 let amf;
+let musicDir = null; // Where the music of montages is kept (musicFiles.js).
+
+/** Set once by the main process, and by tests. */
+function setMusicDir(dir) {
+  musicDir = dir;
+}
 
 /** True when the AMD hardware encoder works on this machine. Asked once, at start, by the main process. */
 function hasAmf() {
@@ -38,12 +44,13 @@ function seconds(value) {
 }
 
 /** The first line of the log: what is being exported. */
-function describe({ model, pieces, groups, length }) {
+function describe({ model, pieces, groups, length, music }) {
   const parts = pieces.filter((piece) => piece.lane === model.VIDEO).length;
   const heard = groups.flat().length;
   let sound = t('export.silent');
   if (heard === 1) sound = t('export.tracks', { count: 1 });
   else if (heard > 1) sound = t(groups.length > 1 ? 'log.tracksSeparate' : 'log.tracksMixed', { count: heard });
+  if (music.length) sound = heard ? t('log.withMusic', { sound, count: music.length }) : t('log.onlyMusic', { count: music.length });
   return t('log.montage', { length: seconds(length), count: parts, sound });
 }
 
@@ -82,7 +89,7 @@ function atempo(speed) {
  * a track). At an edge with nothing next to it, the piece fades from or to black, white or silence.
  */
 function buildMontage(options, { video = true, size = null, fps = options.fps } = {}) {
-  const { model, pieces, groups, crop, width, height, length, duration } = options;
+  const { model, pieces, groups, crop, width, height, length, duration, music = [], musicGroup = -1 } = options;
   const ranges = [];
   const indexes = new Map();
   /** The input of a piece, `lead` and `tail` seconds of the montage wider on each side. */
@@ -213,6 +220,17 @@ function buildMontage(options, { video = true, size = null, fps = options.fps } 
     parts.push(`${whole}fps=${fps}[video]`);
   }
 
+  // Each music item is an input of its own, delayed to its place and cut at the end of the montage.
+  const totalSamples = Math.max(1, Math.round(length * SAMPLE_RATE));
+  const musicLabels = music.map((item, k) => {
+    const input = ranges.length;
+    ranges.push([item.from, item.to, item.path]);
+    const delay = ((item.at * 1000)).toFixed(3);
+    parts.push(`[${input}:a:0]aresample=${SAMPLE_RATE}:async=1:first_pts=0,${AUDIO_FORMAT},${pieceVolume(item.volume)}`
+      + `adelay=delays=${delay}:all=1,apad,atrim=end_sample=${totalSamples},asetpts=N/SR/TB[m${k}]`);
+    return `[m${k}]`;
+  });
+
   groups.forEach((group, g) => {
     const mixed = group.map((track, k) => {
       const afade = (way, edge, first) => `,afade=t=${way}:ss=${first}:ns=${edge.units}:curve=qsin`;
@@ -234,18 +252,20 @@ function buildMontage(options, { video = true, size = null, fps = options.fps } 
       parts.push(`${whole}volume=${track.volume}[t${g}_${k}]`);
       return `[t${g}_${k}]`;
     });
-    const mix = group.length > 1 ? `amix=inputs=${group.length}:normalize=0:duration=longest,` : '';
+    if (g === musicGroup) mixed.push(...musicLabels);
+    const mix = mixed.length > 1 ? `amix=inputs=${mixed.length}:normalize=0:duration=longest,` : '';
     parts.push(`${mixed.join('')}${mix}${LIMITER}[audio${g}]`);
   });
 
   return { graph: parts.join(';\n'), ranges, inputOf };
 }
 
+/** A range of the clip, or of another file (music) when it names one. */
 function inputArgs(clip, ranges) {
   if (ranges.length > MAX_INPUTS) throw new Error(t('log.tooCut'));
   // Relative to the clip folder, to keep the command line short.
   const file = `./${path.basename(clip.path)}`;
-  return ranges.flatMap(([from, to]) => ['-ss', from.toFixed(6), '-t', (to - from).toFixed(6), '-i', file]);
+  return ranges.flatMap(([from, to, other]) => ['-ss', from.toFixed(6), '-t', (to - from).toFixed(6), '-i', other || file]);
 }
 
 function outputArgs(format) {
@@ -254,11 +274,13 @@ function outputArgs(format) {
 
 function audioArgs(groups, bitrate) {
   if (!groups.length) return ['-an'];
+  // A track of music alone has no track of the clip: it is named after what it holds.
+  const nameOf = (group) => (group.length === 1 ? group[0].name : group.music && !group.length ? t('music.track') : '');
   return [
     ...groups.flatMap((_, g) => ['-map', `[audio${g}]`]),
     '-c:a', 'aac', '-b:a', `${bitrate}k`,
-    ...groups.flatMap((group, g) => (group.length === 1 && group[0].name
-      ? [`-metadata:s:a:${g}`, `title=${group[0].name}`, `-metadata:s:a:${g}`, `handler_name=${group[0].name}`]
+    ...groups.flatMap((group, g) => (nameOf(group)
+      ? [`-metadata:s:a:${g}`, `title=${nameOf(group)}`, `-metadata:s:a:${g}`, `handler_name=${nameOf(group)}`]
       : [])),
   ];
 }
@@ -283,6 +305,19 @@ function notCopiedBecause(clip, { model, edit, pieces }) {
   return t('log.why.format', { codec: clip.codec || t('log.unknown') });
 }
 
+/**
+ * The picture a preset asks for: `request.height` is the short side at most, `request.fps` the frames
+ * per second at most. Neither ever makes the picture larger or the rate higher than the clip's.
+ */
+function limitsOf(request, { width, height, fps }) {
+  const shortSide = Math.min(width, height);
+  const wanted = Number(request.height);
+  const scale = wanted >= 144 && wanted < shortSide ? wanted / shortSide : 1;
+  const size = scale < 1 ? { w: Math.round((width * scale) / 2) * 2, h: Math.round((height * scale) / 2) * 2 } : null;
+  const most = Number(request.fps);
+  return { size, fps: most >= 10 && rateValue(fps) > most + 0.6 ? most : fps };
+}
+
 async function prepare(clip, request) {
   const model = await shared;
   const edit = model.outputEdit(model.loadEdit(request.edit, clip));
@@ -296,17 +331,46 @@ async function prepare(clip, request) {
   const crop = model.cropRect(clip.width, clip.height, edit.ratio, edit.position);
   let mode = ['quality', 'size', 'copy', 'discord'].includes(request.mode) ? request.mode : 'quality';
   if (request.mode === 'auto') mode = copiesWhole(clip, { model, edit, pieces }) ? 'copy' : 'quality';
+  const width = crop?.w ?? clip.width;
+  const height = crop?.h ?? clip.height;
+  const fps = frameRate(clip.fps);
+  const limits = limitsOf(request, { width, height, fps });
+  // A smaller picture or fewer frames cannot be copied.
+  if (mode === 'copy' && (limits.size || limits.fps !== fps)) mode = 'quality';
+  const length = model.totalLength(pieces);
+  const groups = request.separate ? tracks.map((track) => [track]) : tracks.length ? [tracks] : [];
+
+  // Music joins the sound of the clip, or gets a track of its own when the tracks stay apart. A file
+  // missing from this PC (data imported from another one) is left out, and the log says so.
+  const placed = (edit.music || []).filter((item) => item.at < length - model.EPS && item.volume > 0);
+  const music = [];
+  const missing = [];
+  for (const item of placed) {
+    const file = musicDir && path.join(musicDir, item.file);
+    if (file && existsSync(file)) music.push({ ...item, path: file });
+    else missing.push(item.name || item.file);
+  }
+  let musicGroup = -1;
+  if (music.length) {
+    const own = request.separate || !groups.length;
+    if (own) groups.push(Object.assign([], { music: true }));
+    musicGroup = own ? groups.length - 1 : 0;
+  }
   return {
+    music,
+    missing,
+    musicGroup,
     model,
     edit,
     pieces,
     crop,
-    width: crop?.w ?? clip.width,
-    height: crop?.h ?? clip.height,
-    fps: frameRate(clip.fps),
-    length: model.totalLength(pieces),
+    width,
+    height,
+    fps,
+    limits,
+    length,
     duration: clip.duration,
-    groups: request.separate ? tracks.map((track) => [track]) : tracks.length ? [tracks] : [],
+    groups,
     mode,
     targetMB: Number(request.targetMB),
   };
@@ -332,7 +396,12 @@ async function encodeCopy({ clip, options, run, out, writeGraph, log }) {
 
 /** Encodes at the size and rate of the clip, on the AMD encoder when there is one. */
 async function encodeAtQuality({ clip, options, run, out, writeGraph, signal, log }, { amf, x264, audio }) {
-  const { graph, ranges } = buildMontage(options);
+  const { size, fps } = options.limits;
+  if (size || fps !== options.fps) {
+    const frame = size || { w: Math.floor(options.width / 2) * 2, h: Math.floor(options.height / 2) * 2 };
+    log(t('log.limited', { w: frame.w, h: frame.h, fps: Math.round(rateValue(fps)) }));
+  }
+  const { graph, ranges } = buildMontage(options, { size, fps });
   const script = await writeGraph(graph);
   const encode = (codec) => run([
     ...inputArgs(clip, ranges), '-filter_complex_script', script,
@@ -399,7 +468,8 @@ async function encodeDiscord(context) {
  * encoder in one pass would take a third of the time, but falls to 0.985 at the same size.
  */
 async function encodeSize({ clip, options, run, out, writeGraph, workDir, log }) {
-  const { length, groups, targetMB, width, height, fps } = options;
+  const { length, groups, targetMB, width, height, limits } = options;
+  const { fps } = limits;
   if (!(targetMB >= 1 && targetMB <= 4000)) throw new Error(t('log.badTarget'));
   const limit = targetMB * 1e6;
   const budget = (limit * 8 * 0.95) / length / 1000; // kbit/s
@@ -409,7 +479,7 @@ async function encodeSize({ clip, options, run, out, writeGraph, workDir, log })
 
   const shortSide = Math.min(width, height);
   const wanted = video >= 5000 ? 1080 : video >= 1800 ? 720 : video >= 700 ? 480 : 360;
-  const scale = Math.min(1, wanted / shortSide);
+  const scale = Math.min(1, wanted / shortSide, limits.size ? limits.size.h / height : 1);
   const rate = rateValue(fps);
   const frame = { w: Math.round((width * scale) / 2) * 2, h: Math.round((height * scale) / 2) * 2 };
   const outRate = video < 1800 && rate > 31 ? 30 : rate > 61 ? 60 : fps;
@@ -445,7 +515,7 @@ const ENCODERS = { copy: encodeCopy, quality: encodeQuality, size: encodeSize, d
  * With `save`, the caller decides what becomes of the encoded file.
  */
 async function exportClip(clip, request, {
-  outDir, signal, onProgress = () => {}, onLog = () => {}, format = 'mp4', save,
+  outDir, signal, onProgress = () => {}, onLog = () => {}, format = 'mp4', save, name = `${clip.name} - edit`,
 }) {
   const options = { ...(await prepare(clip, request)), format };
   // Each step is a line of the log. While ffmpeg runs, that line also tells how far it is.
@@ -455,6 +525,7 @@ async function exportClip(clip, request, {
     onLog(text);
   };
   log(describe(options));
+  for (const name of options.missing) log(t('log.musicMissing', { name }));
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clipshelf-'));
   const out = path.join(workDir, format === 'matroska' ? 'out.mkv' : 'out.mp4');
 
@@ -487,7 +558,7 @@ async function exportClip(clip, request, {
     log(t('log.toExports'));
     await fs.mkdir(outDir, { recursive: true });
     for (let n = 1; ; n += 1) {
-      const target = path.join(outDir, `${clip.name} - edit${n > 1 ? ` ${n}` : ''}.mp4`);
+      const target = path.join(outDir, `${name}${n > 1 ? ` ${n}` : ''}.mp4`);
       try {
         // On the same disk, a link: nothing to copy. It fails, like the copy, on a name already taken.
         await fs.link(out, target).catch((error) => {
@@ -504,4 +575,4 @@ async function exportClip(clip, request, {
   }
 }
 
-module.exports = { exportClip, hasAmf };
+module.exports = { exportClip, hasAmf, setMusicDir };

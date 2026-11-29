@@ -148,3 +148,40 @@ test('storage: what can be compressed, by game and by age', () => {
     [['D', 41, 2], ['C', 31, 2], [null, 32, 4]]);
   assert.equal(byGame(clips, 3)[2].games, 2);
 });
+
+test('repairing a damaged clip hides the damage, keeps its details and bins the original', async (t) => {
+  const { checkDecodes, Damaged } = require('../src/main/ffmpeg');
+  const { videos, file, library, meta, bin, clip, compressor } = await setup(t, 'broken.mp4');
+  // Garbage in the middle of the pictures, as a flipped disk sector or a crash would leave.
+  const bytes = fs.readFileSync(file);
+  for (let i = 0; i < 4000; i += 1) bytes[Math.floor(bytes.length * 0.45) + i] = (i * 37) & 0xff;
+  fs.writeFileSync(file, bytes);
+  const old = new Date(Date.now() - 3600e3);
+  fs.utimesSync(file, old, old);
+  await library.scan();
+  const [damagedClip] = library.clips.values();
+  await assert.rejects(checkDecodes(file), Damaged);
+  library.setDamaged(damagedClip.key, 'corrupt decoded frame');
+  meta.data[damagedClip.key] = { ...meta.data[damagedClip.key], title: 'Abîmé', tags: ['ace'] };
+  assert.equal(library.list()[0].damaged, true);
+  const damagedHash = hash(file);
+
+  const result = await compressor.repair(damagedClip);
+  assert.equal(result.skipped, undefined, result.skipped);
+  const now = library.get(result.id);
+  await checkDecodes(now.path);
+  assert.ok(Math.abs(now.duration - clip.duration) < 0.1, `duration ${now.duration}`);
+  assert.equal(now.audio.length, 2);
+  const [listed] = library.list();
+  assert.deepEqual([listed.damaged, listed.title, listed.tags], [false, 'Abîmé', ['ace']]);
+  assert.deepEqual(fs.readdirSync(videos), ['broken.mp4']);
+  assert.deepEqual(bin, [{ name: 'broken (avant réparation).mp4', hash: damagedHash }]);
+});
+
+test('a damaged mark goes once the clip decodes whole', async (t) => {
+  const { library, clip } = await setup(t, 'fine.mp4');
+  library.setDamaged(clip.key, 'false alarm');
+  assert.equal(library.list()[0].damaged, true);
+  library.setDamaged(clip.key, null);
+  assert.equal(library.list()[0].damaged, false);
+});

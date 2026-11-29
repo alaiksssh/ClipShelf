@@ -4,6 +4,9 @@
 // and frame times are kept, so moments and montages stay where they were. The new file takes the
 // place of the clip in a single rename, and the original goes to the Recycle Bin under a readable
 // name: the user can still get it back until the bin is emptied.
+//
+// Repairing a damaged clip takes the same way: the decoder hides the damaged pictures instead of
+// stopping there, the readable rest is encoded again, and the new file must decode whole.
 const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
@@ -49,11 +52,11 @@ function available() {
 }
 
 /** A free name that the Recycle Bin will show. */
-function asideName(clip) {
+function asideName(clip, label = t('compress.beforeName')) {
   const dir = path.dirname(clip.path);
   const extension = path.extname(clip.path);
   for (let n = 1; ; n += 1) {
-    const file = path.join(dir, `${clip.name} (${t('compress.beforeName')}${n > 1 ? ` ${n}` : ''})${extension}`);
+    const file = path.join(dir, `${clip.name} (${label}${n > 1 ? ` ${n}` : ''})${extension}`);
     if (!existsSync(file)) return file;
   }
 }
@@ -65,9 +68,13 @@ class Compressor {
     this.trashItem = trashItem;
   }
 
-  async encode(clip, info, out, format, { signal, onProgress = () => {} }) {
+  /**
+   * With `tolerant`, damaged data is hidden by the decoder instead of stopping the encode. With
+   * `encodeAudio`, the sound is encoded again too: copied, a damaged sound would stay damaged.
+   */
+  async encode(clip, info, out, format, { signal, onProgress = () => {}, tolerant = false, encodeAudio = false }) {
     const audio = info.audio.flatMap((track, i) => {
-      const copy = format === 'matroska' || MP4_AUDIO.has(track.codec);
+      const copy = !encodeAudio && (format === 'matroska' || MP4_AUDIO.has(track.codec));
       return [
         `-c:a:${i}`, ...(copy ? ['copy'] : ['aac', `-b:a:${i}`, '320k']),
         ...(track.name ? [`-metadata:s:a:${i}`, `title=${track.name}`, `-metadata:s:a:${i}`, `handler_name=${track.name}`] : []),
@@ -79,7 +86,8 @@ class Compressor {
     for (const encoder of await available()) {
       try {
         await ffmpeg([
-          '-progress', 'pipe:1', '-nostats', '-i', clip.path,
+          '-progress', 'pipe:1', '-nostats',
+          ...(tolerant ? ['-err_detect', 'ignore_err', '-fflags', '+discardcorrupt+genpts'] : []), '-i', clip.path,
           '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0',
           '-c:v', encoder.name, ...encoder.args, '-pix_fmt', encoder.pixels || 'yuv420p', '-g', gop,
           '-fps_mode', 'passthrough',
@@ -113,12 +121,22 @@ class Compressor {
     }
   }
 
-  async run(clip, { signal, onProgress = () => {} }) {
+  /** Resolves like `compress`. The damaged pictures are hidden, the rest is kept. */
+  async repair(clip, job = {}) {
+    try {
+      return await this.run(clip, job, { repair: true });
+    } catch (error) {
+      if (error instanceof Skip) return { skipped: error.message };
+      throw error;
+    }
+  }
+
+  async run(clip, { signal, onProgress = () => {} }, { repair = false } = {}) {
     if (clip.busy || clip.broken || !clip.key) throw new Skip(t('compress.notNow'));
     await checkUnchanged(clip);
     const info = await probe(clip.path);
-    if (MODERN.has(info.codec)) throw new Skip(t('compress.already'));
-    if (!EIGHT_BITS.has(info.pixels)) throw new Skip(t('compress.tenBits'));
+    if (!repair && MODERN.has(info.codec)) throw new Skip(t('compress.already'));
+    if (!repair && !EIGHT_BITS.has(info.pixels)) throw new Skip(t('compress.tenBits'));
 
     const dir = path.dirname(clip.path);
     const format = FORMATS[path.extname(clip.path).toLowerCase()];
@@ -133,25 +151,35 @@ class Compressor {
     let size;
     let result;
     try {
-      await this.encode(clip, info, out, format || 'mp4', {
-        signal, onProgress: (value) => onProgress(value * ENCODE_SHARE),
-      });
-      result = await probe(out);
-      if (Math.abs(result.duration - info.duration) > LENGTH_TOLERANCE || result.audio.length !== info.audio.length
-        || result.codec !== 'hevc') {
-        throw new Error(t('job.incomplete'));
+      // A repair copies the sound first. When the sound was damaged too, it is encoded again.
+      for (const encodeAudio of repair ? [false, true] : [false]) {
+        const tries = repair ? 2 : 1;
+        const share = (value) => (value + (encodeAudio ? 1 : 0)) / tries;
+        await this.encode(clip, info, out, format || 'mp4', {
+          signal,
+          tolerant: repair,
+          encodeAudio,
+          onProgress: (value) => onProgress(share(value * ENCODE_SHARE)),
+        });
+        result = await probe(out);
+        if (Math.abs(result.duration - info.duration) > LENGTH_TOLERANCE || result.audio.length !== info.audio.length
+          || result.codec !== 'hevc') {
+          throw new Error(t('job.incomplete'));
+        }
+        ({ size } = await fs.stat(out));
+        if (!repair && size > clip.size * (1 - MIN_SAVING)) throw new Skip(t('compress.compact'));
+        const whole = await checkDecodes(out, {
+          signal,
+          low: 'idle',
+          duration: info.duration,
+          onProgress: (value) => onProgress(share(ENCODE_SHARE + (1 - ENCODE_SHARE) * value), 'check'),
+        }).then(() => true, (error) => {
+          if (!(error instanceof Damaged)) throw error;
+          return false;
+        });
+        if (whole) break;
+        if (!repair || encodeAudio) throw new Error(t(repair ? 'repair.failed' : 'compress.damaged'));
       }
-      ({ size } = await fs.stat(out));
-      if (size > clip.size * (1 - MIN_SAVING)) throw new Skip(t('compress.compact'));
-      await checkDecodes(out, {
-        signal,
-        low: 'idle',
-        duration: info.duration,
-        onProgress: (value) => onProgress(ENCODE_SHARE + (1 - ENCODE_SHARE) * value, 'check'),
-      }).catch((error) => {
-        if (!(error instanceof Damaged)) throw error;
-        throw new Error(t('compress.damaged'));
-      });
 
       // Keeps its place in the library, yet differs from the original for the index.
       const { atime, mtime } = await fs.stat(clip.path);
@@ -160,13 +188,14 @@ class Compressor {
       before = this.meta.data[key];
       const from = this.meta.data[clip.key] || {};
       // Same frames at the same times: name, tags, moments and montage all still apply.
-      this.meta.data[key] = { ...from, capturedGame: from.capturedGame || clip.guessedGame };
+      const { damaged, ...kept } = from;
+      this.meta.data[key] = { ...kept, capturedGame: from.capturedGame || clip.guessedGame };
       this.meta.save();
       this.meta.flush(); // On disk before any file moves.
 
       signal?.throwIfAborted();
       await checkUnchanged(clip);
-      aside = asideName(clip);
+      aside = asideName(clip, repair ? t('repair.beforeName') : undefined);
       await linkOrCopy(clip.path, aside);
       await swap(out, clip.path, target);
     } catch (error) {

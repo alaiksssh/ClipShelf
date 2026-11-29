@@ -5,6 +5,7 @@
 // During a transition both elements play: the outgoing piece past its end and the incoming one before
 // its start, from the frames of the file around the cut. The picture is blended on screen (opacity,
 // clip, move, a black or white veil) and the sound is crossfaded at constant power.
+// Music added to the montage plays from one element per item, kept on the clock of the picture.
 import { VIDEO, EPS, endOf, pieceAt, sourceAt, totalLength, volumeOf } from '/shared/pieces.mjs';
 import { audibleTracks } from '/shared/edit.mjs';
 import { transitionsOf, transitionAt, progressOf, crossfadeGains } from '/shared/transitions.mjs';
@@ -177,6 +178,7 @@ export class Player {
       onError(() => { failed = false; });
     });
     this.sound = new Map();
+    this.music = new Map(); // Id of an item -> { file, element, gain, level }.
     // Black or white over the picture, for fades and dips.
     this.veil = document.createElement('div');
     this.veil.className = 'veil';
@@ -278,6 +280,7 @@ export class Player {
     this.playing = false;
     this.picture.pause();
     for (const deck of this.sound.values()) deck.pause();
+    for (const { element } of this.music.values()) element.pause();
     this.onPlayState(false);
   }
 
@@ -323,6 +326,7 @@ export class Player {
     }
     this.renderPicture(edit.pieces);
     this.renderSound(edit);
+    this.renderMusic(edit.music || []);
     this.onFrame(this.time);
   }
 
@@ -476,6 +480,74 @@ export class Player {
     });
   }
 
+  /** Each item plays while the playhead is inside it, from the part of its file it keeps. */
+  renderMusic(music) {
+    const waiting = this.stalledFor > STALL_SOUND;
+    const kept = new Set();
+    for (const item of music) {
+      kept.add(item.id);
+      let entry = this.music.get(item.id);
+      if (entry?.file !== item.file) {
+        entry?.release();
+        entry = this.musicEntry(item.file);
+        this.music.set(item.id, entry);
+      }
+      const { element } = entry;
+      const local = this.time - item.at;
+      const inside = local >= 0 && local < item.to - item.from - 0.02;
+      const wanted = item.from + local;
+      const running = inside && this.playing && !waiting && !element.error;
+      if (running) {
+        let rate = 1;
+        if (!element.seeking) {
+          const drift = element.currentTime - wanted;
+          if (Math.abs(drift) > SEEK_DRIFT) element.currentTime = wanted;
+          else if (Math.abs(drift) > NUDGE_DRIFT) rate = drift > 0 ? 0.96 : 1.04;
+        }
+        if (element.playbackRate !== rate) element.playbackRate = rate;
+        if (element.paused) element.play().catch(() => {});
+      } else {
+        if (!element.paused) element.pause();
+        // While paused, wait in place so that playback starts at once.
+        if (inside && !this.playing && !element.seeking && Math.abs(element.currentTime - wanted) > 0.05) element.currentTime = wanted;
+      }
+      const gain = running ? item.volume : 0;
+      if (Math.abs(gain - entry.level) > 1e-4) {
+        entry.level = gain;
+        entry.gain.gain.setTargetAtTime(gain, this.context.currentTime, FADE);
+      }
+    }
+    for (const [id, entry] of this.music) {
+      if (kept.has(id)) continue;
+      entry.release();
+      this.music.delete(id);
+    }
+  }
+
+  musicEntry(file) {
+    const element = new Audio();
+    element.preload = 'auto';
+    element.preservesPitch = true;
+    element.src = `/music/${file}`;
+    const gain = this.context.createGain();
+    gain.gain.value = 0;
+    const source = this.context.createMediaElementSource(element);
+    source.connect(gain).connect(this.master);
+    return {
+      file,
+      element,
+      gain,
+      level: 0,
+      release: () => {
+        element.pause();
+        element.removeAttribute('src');
+        element.load();
+        source.disconnect();
+        gain.disconnect();
+      },
+    };
+  }
+
   follow(deck, piece, blending = false) {
     deck.enter(piece, this.time, blending);
     const { element } = deck.current;
@@ -508,6 +580,7 @@ export class Player {
     cancelAnimationFrame(this.frame);
     this.picture.release();
     for (const deck of this.sound.values()) deck.release();
+    for (const entry of this.music.values()) entry.release();
     this.context.close();
   }
 }
