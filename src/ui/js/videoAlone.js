@@ -48,6 +48,8 @@ export class VideoAlone {
     this.fill = h('div', { class: 'seek-fill' });
     this.ticks = h('div', { class: 'seek-ticks' });
     const seek = h('div', { class: 'seek', onPointerdown: (event) => this.dragSeek(event) }, this.ticks, this.fill);
+    // Its picture and text follow the mute of the editor (Editor.setMuted).
+    this.sound = button({ icon: 'volume', class: 'ghost sound', onClick: () => editor.toggleSound() });
     this.momentsRow = h('div', { class: 'video-moments' });
     this.bottomTab = h('button', {
       class: 'drawer-tab bottom',
@@ -69,6 +71,7 @@ export class VideoAlone {
         button({ icon: 'toEnd', title: t('tool.toEnd'), class: 'ghost', onClick: () => player.seek(player.length) })),
       this.time,
       seek,
+      this.sound,
       button({ icon: 'cornersIn', title: t('editor.videoLeave'), class: 'ghost', onClick: () => editor.setVideoOnly(false) }));
 
     this.details = h('aside', { class: 'video-details info-panel', ...own });

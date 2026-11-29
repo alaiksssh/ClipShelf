@@ -1,4 +1,4 @@
-import { h, icon, button, call, toast, remember, store } from './dom.js';
+import { h, icon, button, call, toast, remember, store, setSlider } from './dom.js';
 import { showMenu, closeMenu } from './menu.js';
 import * as format from './format.js';
 import * as P from '/shared/pieces.mjs';
@@ -26,7 +26,7 @@ const STAGE_MIN = 140;
 // The keys the video alone answers to: playback, marks and details only, since the montage is out
 // of sight.
 const VIDEO_KEYS = new Set([' ', 'arrowleft', 'arrowright', 'home', 'end', 'b', 'escape']);
-const VIDEO_CTRL_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'i']);
+const VIDEO_CTRL_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'i', 'm']);
 
 const sameEdit = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const SAVE_DELAY = 500;
@@ -77,10 +77,10 @@ export class Editor {
       onError: (retry) => this.fallback(retry),
       onTrackError: (index) => toast(t('editor.trackError', { n: index + 1 }), 'error'),
     });
-    this.player.setVolume(remember('volume', 1));
     this.timeline = new Timeline(this);
     this.toolbar = new Toolbar(this);
     this.alone = new VideoAlone(this);
+    this.setMuted(Boolean(remember('muted', false)));
     this.build();
     this.root.hidden = false;
     this.timeline.resize();
@@ -823,6 +823,33 @@ export class Editor {
     openDiscord(this.clip, outputEdit(this.edit));
   }
 
+  /**
+   * Mutes or unmutes what is heard. It stays from one clip to the next, and never touches the montage
+   * or the export, unlike M, which mutes pieces.
+   */
+  setMuted(muted) {
+    store('muted', muted);
+    this.player.setVolume(muted ? 0 : remember('volume', 1));
+    const silent = muted || remember('volume', 1) === 0;
+    for (const el of [this.toolbar.sound, this.alone.sound]) {
+      const title = `${silent ? t('sound.unmute') : t('sound.mute')} (Ctrl+M)`;
+      el.replaceChildren(icon(silent ? 'muted' : 'volume'));
+      el.dataset.tip = title;
+      el.setAttribute('aria-label', title);
+      el.classList.toggle('off', silent);
+    }
+  }
+
+  /** The speaker button and Ctrl+M. A slider left at zero comes back to full volume. */
+  toggleSound() {
+    const heard = !remember('muted', false) && remember('volume', 1) > 0;
+    if (!heard && remember('volume', 1) === 0) {
+      store('volume', 1);
+      setSlider(this.toolbar.master, 1);
+    }
+    this.setMuted(heard);
+  }
+
   async rename() {
     this.flush();
     const old = this.clip.id;
@@ -900,6 +927,7 @@ export class Editor {
         v: () => commands.paste(),
         d: () => commands.duplicate(),
         t: () => commands.transitionAtPlayhead(),
+        m: () => this.toggleSound(),
         x: () => event.shiftKey && commands.clearZone(),
         arrowleft: () => this.skip(-SKIP),
         arrowright: () => this.skip(SKIP),

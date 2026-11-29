@@ -126,20 +126,22 @@ export class Toolbar {
       onChange: (value) => editor.setOption('audioStyle', value),
     });
 
-    const master = slider({
+    this.master = slider({
       class: 'master',
       min: 0, max: 1, step: 0.01,
       value: remember('volume', 1),
       title: t('tool.volume'),
       onInput: (value) => {
-        editor.player.setVolume(value);
         store('volume', value);
+        // Moving the slider is a wish to hear: it ends a mute.
+        editor.setMuted(false);
       },
     });
+    this.sound = tool('volume', '', () => editor.toggleSound(), 'sound');
 
     const moments = h('div', { class: 'moments-tools' }, this.previous, this.momentsList, this.next,
       tool('flag', t('tool.mark'), () => editor.moments.mark(), 'add-mark'));
-    const options = h('div', { class: 'options' }, this.context, moments, this.ratio, style, icon('volume'), master);
+    const options = h('div', { class: 'options' }, this.context, moments, this.ratio, style, this.sound, this.master);
 
     this.el = h('div', {
       // Keep the shortcuts working after a click on a button.
