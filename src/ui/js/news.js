@@ -7,6 +7,7 @@ import { t } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
 
 const NEWS = {
+  '1.15.1': [{ key: 'news.updateAsk', symbol: 'download' }],
   '1.15.0': [
     { key: 'news.categoryLooks', symbol: 'star' },
     { key: 'news.categoryOrder', symbol: 'category' },

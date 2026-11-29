@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const methods = [
   'state', 'rescan', 'update', 'rename', 'analysis', 'proxy', 'reveal', 'copyPath', 'trash',
-  'addFolder', 'removeFolder', 'setExportDir', 'welcomeInfo', 'addObsFolder', 'welcomeDone', 'newsSeen', 'installUpdate', 'export', 'exportQueue', 'revealExportDir', 'discord', 'cancelExport', 'revealExport',
+  'addFolder', 'removeFolder', 'setExportDir', 'welcomeInfo', 'addObsFolder', 'welcomeDone', 'newsSeen', 'downloadUpdate', 'installUpdate', 'export', 'exportQueue', 'revealExportDir', 'discord', 'cancelExport', 'revealExport',
   'overwrite', 'revert',
   'addCategory', 'renameCategory', 'removeCategory', 'setCategoryLook', 'orderCategories', 'setTagColor', 'addTag', 'renameTag', 'removeTag',
   'moments', 'watching', 'setDetection', 'chooseLogo', 'automaticLogo', 'setTheme', 'setAccent', 'setLanguage', 'showShortcuts', 'fullScreen',

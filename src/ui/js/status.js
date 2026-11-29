@@ -1,6 +1,6 @@
 // The status bar at the bottom of the window: what runs in the background (reading the clips, the
 // kills, the job of the moment with its bar), the hint of the editor tool, then the clips shown and
-// selected, an update (its download, then a link to install it), and the free space of the disks that hold the clips. Progress only
+// selected, an update (offered, its download, then a link to install it), and the free space of the disks that hold the clips. Progress only
 // moves its bar.
 import { h, icon, call } from './dom.js';
 import { t, bytes } from './i18n.js';
@@ -40,7 +40,9 @@ export function createStatus(app, el) {
       update?.ready && h('span', { class: 'status-item status-update' },
         h('button', { class: 'status-open', title: t('update.openTitle'), onClick: () => openUpdate(app) }, icon('refresh'), t('update.ready', { version: update.version })),
         h('button', { class: 'status-link', title: t('update.restartTitle'), onClick: restart }, t('update.restart'))),
-      update && !update.ready && !update.failed && h('span', { class: 'status-item status-update' },
+      update?.offered && h('span', { class: 'status-item status-update' },
+        h('button', { class: 'status-open', title: t('update.openTitle'), onClick: () => openUpdate(app) }, icon('refresh'), t('update.available', { version: update.version }))),
+      update && !update.ready && !update.offered && !update.failed && h('span', { class: 'status-item status-update' },
         h('button', { class: 'status-open', title: t('update.openTitle'), onClick: () => openUpdate(app) },
           icon('refresh'), t(update.waiting ? 'update.statusWaiting' : 'update.statusDownloading', { version: update.version })),
         h('span', { class: 'status-bar' }, updateBar), updatePercent),
