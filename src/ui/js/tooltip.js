@@ -3,6 +3,7 @@
 // that ends with one in brackets, such as "Exporter (Ctrl+E)". One element serves them all.
 import { h } from './dom.js';
 import { splitTip } from '/shared/tips.mjs';
+import { tipKey } from './keys.js';
 
 const DELAY = 450; // Milliseconds over an element before its tooltip shows.
 const WARM = 500; // Milliseconds after one hides during which the next shows at once.
@@ -23,7 +24,8 @@ export function installTooltips() {
 
   const show = (target) => {
     if (!target.isConnected || !target.dataset.tip) return;
-    const { label, key, details } = splitTip(target.dataset.tip);
+    const { label, key: given, details } = splitTip(target.dataset.tip);
+    const key = tipKey(target.dataset.tip, given);
     tip.replaceChildren(
       h('span', { class: 'tooltip-label' }, label, ...details.map((line) => h('small', {}, line))),
       key && h('kbd', {}, key));

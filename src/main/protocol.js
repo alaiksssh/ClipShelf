@@ -6,7 +6,8 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
-  '.m4a': 'audio/mp4', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4',
+  '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg',
+  '.flac': 'audio/flac', '.aac': 'audio/aac', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4',
   '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo',
   '.flv': 'video/x-flv', '.ts': 'video/mp2t',
 };
@@ -61,7 +62,7 @@ async function serveFile(file, rangeHeader) {
   return new Response(body, { status: range ? 206 : 200, headers });
 }
 
-function createHandler({ library, derived, icons }) {
+function createHandler({ library, derived, icons, music }) {
   const source = path.join(__dirname, '..');
   const routes = {
     media: (clip) => clip.path,
@@ -80,6 +81,9 @@ function createHandler({ library, derived, icons }) {
       let file;
       if (kind === 'logo') {
         file = icons?.fileOf(decodeURIComponent(id || ''));
+        if (!file) return new Response(null, { status: 404 });
+      } else if (kind === 'music') {
+        file = music?.fileOf(id || '');
         if (!file) return new Response(null, { status: 404 });
       } else if (Object.hasOwn(routes, kind)) {
         const clip = library.get(id);

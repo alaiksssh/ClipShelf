@@ -239,6 +239,7 @@ class Library extends EventEmitter {
         edit: meta.edit || null,
         exported: Boolean(meta.exported),
         hasPrevious: Boolean(meta.original && fs.existsSync(meta.original.file)),
+        damaged: Boolean(meta.damaged),
         thumb: this.thumbOf(clip),
       };
     });
@@ -265,6 +266,18 @@ class Library extends EventEmitter {
       if ('thumb' in patch) meta.thumb = Number.isFinite(patch.thumb) && patch.thumb >= 0 ? patch.thumb : undefined;
       this.meta.data[key] = meta;
     }
+    this.meta.save();
+    this.emit('change');
+  }
+
+  /** What the decoder met in the file, or null once it decoded whole. Kept by content, like the rest. */
+  setDamaged(key, problem) {
+    if (!key) return;
+    const meta = { ...this.meta.data[key] };
+    if (problem) meta.damaged = { at: new Date().toISOString(), problem: String(problem).slice(0, 300) };
+    else if (!meta.damaged) return;
+    else delete meta.damaged;
+    this.meta.data[key] = meta;
     this.meta.save();
     this.emit('change');
   }

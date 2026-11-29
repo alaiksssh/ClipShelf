@@ -821,6 +821,37 @@ body.video-only #editor { height: 100%; }
 .moment.active,
 .moment.active .icon { background: var(--tint); color: var(--on-accent); }
 
+/* Music added under the tracks. */
+.row.music { height: 46px; }
+.row.music .row-head { display: flex; align-items: center; justify-content: space-between; }
+.row.music .track-title .icon { color: var(--accent); }
+.music-lane { overflow: hidden; border-bottom: 1px solid var(--border); }
+.music-block {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 4px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 6px;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, var(--bg)) 0 3px, color-mix(in srgb, var(--accent) 14%, var(--bg)) 3px 6px);
+  color: var(--text);
+  font-size: 11px;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.music-block:hover { border-color: var(--accent); }
+.music-block.silent { opacity: .45; }
+.music-name { display: flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
+.music-name span { overflow: hidden; text-overflow: ellipsis; }
+.music-name .icon { width: 12px; height: 12px; flex: none; color: var(--accent); }
+.music-block small { color: var(--dim); white-space: nowrap; }
+
 /* The name matters more than the format of the file. */
 @media (max-width: 1180px) {
   .editor-bar .info { display: none; }
@@ -879,7 +910,7 @@ body.video-only #editor { height: 100%; }
   background: transparent;
 }
 
-.track-controls .toggle:hover { border-color: #ffffff38; }
+.track-controls .toggle:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
 .toggle.mute.on { border-color: color-mix(in srgb, var(--low) 45%, transparent); }
 .toggle.solo.on { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
 
@@ -920,7 +951,7 @@ body.video-only #editor { height: 100%; }
   top: 0;
   bottom: 0;
   padding: 2px 0 0 4px;
-  border-left: 1px dashed #ffffff55;
+  border-left: 1px dashed color-mix(in srgb, var(--text) 33%, transparent);
   color: var(--dim);
   font-size: 9.5px;
   font-weight: 700;

@@ -1,10 +1,11 @@
 import { h, icon, button, call, remember, store } from './dom.js';
-import { openDialog, dialogHead, discordChoice, discordLimitOf, DISCORD_CHOICES } from './dialogs.js';
+import { openDialog, dialogHead, discordChoice, discordLimitOf, DISCORD_CHOICES, askText } from './dialogs.js';
 import { dropdown } from './menu.js';
 import * as format from './format.js';
 import { VIDEO, totalLength } from '/shared/pieces.mjs';
 import { audibleTracks, canCopyVideo, createEdit, loadEdit, outputEdit } from '/shared/edit.mjs';
 import { t } from './i18n.js';
+import { BUILT_IN, HEIGHTS, RATES, SIZES, matchPreset } from '/shared/presets.mjs';
 
 let reportProgress = null;
 window.bridge.onProgress((value, phase) => reportProgress?.(value, phase));
@@ -16,7 +17,7 @@ window.bridge.onJobLog((text, live) => reportLog?.(text, live));
  * process updates the line of the running step as ffmpeg goes. It stays after the end, to tell what
  * the export did.
  */
-function jobLog() {
+export function jobLog() {
   const started = performance.now();
   const elapsed = () => (performance.now() - started) / 1000;
   const list = h('ol', { class: 'job-log' });
@@ -36,16 +37,22 @@ function jobLog() {
   };
 }
 
-const SIZES = [10, 25, 50, 100, 500];
+const presetName = (preset) => (preset.key ? t(preset.key) : preset.name);
 
-export function openExport(clip, edit, analysis) {
-  const audible = audibleTracks(edit.tracks);
-  const count = audible.filter(Boolean).length;
-  // What is heard in the preview is what gets exported.
-  const pieces = edit.pieces.filter((piece) => piece.lane === VIDEO || (audible[piece.lane] && !piece.muted));
-  const length = totalLength(pieces);
-  const canCopy = canCopyVideo({ ...edit, pieces });
+/** Its choices in words, under its name in the list. */
+function presetDetail(preset) {
+  const what = preset.mode === 'size' ? t('unit.mb', { n: preset.targetMB })
+    : preset.mode === 'copy' ? t('export.copy') : t('export.quality');
+  const picture = [preset.height ? `${preset.height}p` : '', preset.fps ? t('preset.fps', { n: preset.fps }) : ''].filter(Boolean);
+  return [what, ...picture, preset.separate ? t('preset.separate') : ''].filter(Boolean).join(' · ');
+}
 
+/**
+ * The choices of an export: presets, mode, size, picture and tracks. The export of one montage and
+ * the queue of several share them. `count` is the number of tracks heard (0 when unknown).
+ */
+export function exportChoices({ canCopy, count, app }) {
+  const saved = () => app?.state.exportPresets || [];
   let mode = remember('exportMode', 'quality');
   if (mode === 'copy' && !canCopy) mode = 'quality';
 
@@ -53,44 +60,160 @@ export function openExport(clip, edit, analysis) {
     title: t('export.maxSize'),
     value: remember('exportSize', 10),
     options: SIZES.map((value) => ({ value, label: t('unit.mb', { n: value }), detail: value === 10 ? t('export.discordNoNitro') : '' })),
+    onChange: () => changed(),
   });
   const sizeRow = h('div', { class: 'stack', hidden: mode !== 'size' }, t('export.maxSize'), size);
+  const height = dropdown({
+    title: t('preset.height'),
+    value: remember('exportHeight', 0),
+    options: HEIGHTS.map((value) => ({ value, label: value ? `${value}p` : t('preset.asRecorded') })),
+    onChange: () => changed(),
+  });
+  const fps = dropdown({
+    title: t('preset.rate'),
+    value: remember('exportFps', 0),
+    options: RATES.map((value) => ({ value, label: value ? t('preset.fps', { n: value }) : t('preset.asRecorded') })),
+    onChange: () => changed(),
+  });
+  const pictureRow = h('div', { class: 'export-picture', hidden: mode === 'copy' },
+    h('div', { class: 'stack' }, t('preset.height'), height),
+    h('div', { class: 'stack' }, t('preset.rate'), fps));
+  const separate = h('input', { type: 'checkbox', checked: remember('exportSeparate', false), onChange: () => changed() });
 
-  const choice = ({ id, symbol, color, name, text, enabled = true }) => h('label', {
-    class: 'choice',
-    style: { '--tint': `var(--${color})` },
-  },
-  h('input', {
-    type: 'radio',
-    name: 'mode',
-    checked: mode === id,
-    disabled: !enabled,
-    onChange: () => {
-      mode = id;
-      sizeRow.hidden = id !== 'size';
+  const radios = new Map();
+  const choice = ({ id, symbol, color, name, text, enabled = true }) => {
+    const input = h('input', {
+      type: 'radio',
+      name: 'mode',
+      checked: mode === id,
+      disabled: !enabled,
+      onChange: () => {
+        mode = id;
+        changed();
+      },
+    });
+    radios.set(id, input);
+    return h('label', { class: 'choice', style: { '--tint': `var(--${color})` } },
+      input, icon(symbol), h('span', {}, h('b', {}, name), h('small', {}, text)));
+  };
+
+  const value = () => ({
+    mode,
+    targetMB: size.value,
+    height: mode === 'copy' ? 0 : height.value,
+    fps: mode === 'copy' ? 0 : fps.value,
+    separate: count !== 1 && separate.checked,
+  });
+
+  // The list of presets, with "Personnalisé" while the choices match none of them. The dropdown
+  // reads this very array each time it opens.
+  const options = [];
+  const fill = () => {
+    options.splice(0, options.length,
+      ...BUILT_IN.map((preset) => ({ value: preset.id, label: presetName(preset), detail: presetDetail(preset) })),
+      ...saved().map((preset) => ({ value: preset.id, icon: 'save', label: preset.name, detail: presetDetail(preset) })),
+      { value: 'custom', label: t('preset.custom') });
+  };
+  fill();
+  const all = () => [...BUILT_IN, ...saved()];
+  // The preset picked or saved last shows while its choices stay, even when another one has the same.
+  let chosen = null;
+  const presets = dropdown({
+    title: t('preset.title'),
+    value: 'custom',
+    options,
+    onChange: (id) => apply(all().find((preset) => preset.id === id)),
+  });
+  const setSaved = async (list) => {
+    const { ok } = await call('setExportPresets', list);
+    // The state comes back with the change; until then the list shows it already.
+    if (ok && app) app.state.exportPresets = list;
+    fill();
+    changed();
+  };
+  const remove = button({
+    icon: 'trash',
+    title: t('preset.remove'),
+    class: 'ghost',
+    onClick: () => setSaved(saved().filter((preset) => preset.id !== presets.value)),
+  });
+  const keep = button({
+    icon: 'save',
+    title: t('preset.save'),
+    class: 'ghost',
+    onClick: async () => {
+      const name = (await askText({ title: t('preset.save'), text: t('preset.saveText'), action: t('preset.saveGo'), symbol: 'save', maxLength: 40 }))?.trim();
+      if (!name) return;
+      const others = saved().filter((preset) => preset.name.toLowerCase() !== name.toLowerCase());
+      chosen = `user:${Date.now().toString(36)}`;
+      await setSaved([...others, { ...value(), name, id: chosen }]);
     },
-  }),
-  icon(symbol),
-  h('span', {}, h('b', {}, name), h('small', {}, text)));
+  });
+  const presetRow = h('div', { class: 'export-presets' }, h('div', { class: 'stack' }, t('preset.title'), presets), keep, remove);
 
-  const separate = h('input', { type: 'checkbox' });
+  function apply(preset) {
+    if (!preset) return;
+    chosen = preset.id;
+    mode = preset.mode === 'copy' && !canCopy ? 'quality' : preset.mode;
+    radios.get(mode).checked = true;
+    size.value = preset.targetMB;
+    height.value = preset.height;
+    fps.value = preset.fps;
+    separate.checked = preset.separate;
+    changed();
+  }
+
+  function changed() {
+    // A smaller picture or fewer frames cannot be copied.
+    const copy = radios.get('copy');
+    copy.disabled = !canCopy || height.value !== 0 || fps.value !== 0;
+    if (copy.disabled && mode === 'copy') {
+      mode = 'quality';
+      radios.get('quality').checked = true;
+    }
+    sizeRow.hidden = mode !== 'size';
+    pictureRow.hidden = mode === 'copy';
+    const kept = all().find((preset) => preset.id === chosen);
+    const found = (kept && matchPreset([kept], value())) || matchPreset([...saved(), ...BUILT_IN], value());
+    presets.value = found ? found.id : 'custom';
+    remove.hidden = !found?.id.startsWith('user:');
+  }
+
   const body = h('div', {},
-    choice({
-      id: 'quality', symbol: 'film', color: 'gpu', name: t('export.quality'),
-      text: t('export.qualityText'),
-    }),
-    choice({
-      id: 'size', symbol: 'size', color: 'cpu', name: t('export.size'),
-      text: t('export.sizeText'),
-    }),
+    presetRow,
+    choice({ id: 'quality', symbol: 'film', color: 'gpu', name: t('export.quality'), text: t('export.qualityText') }),
+    choice({ id: 'size', symbol: 'size', color: 'cpu', name: t('export.size'), text: t('export.sizeText') }),
     choice({
       id: 'copy', symbol: 'gauge', color: 'net', name: t('export.copy'), enabled: canCopy,
-      text: canCopy
-        ? t('export.copyText')
-        : t('export.copyOff'),
+      text: canCopy ? t('export.copyText') : t('export.copyOff'),
     }),
     sizeRow,
-    count > 1 && h('label', { class: 'switch' }, t('export.separate'), separate));
+    pictureRow,
+    count !== 1 && h('label', { class: 'switch' }, t('export.separate'), separate));
+  changed();
+
+  return {
+    body,
+    value,
+    remember: () => {
+      store('exportMode', mode);
+      store('exportSize', size.value);
+      store('exportHeight', height.value);
+      store('exportFps', fps.value);
+      store('exportSeparate', separate.checked);
+    },
+  };
+}
+
+export function openExport(clip, edit, analysis, app = null) {
+  const audible = audibleTracks(edit.tracks);
+  const count = audible.filter(Boolean).length;
+  // What is heard in the preview is what gets exported.
+  const pieces = edit.pieces.filter((piece) => piece.lane === VIDEO || (audible[piece.lane] && !piece.muted));
+  const length = totalLength(pieces);
+  const canCopy = canCopyVideo({ ...edit, pieces });
+  const choices = exportChoices({ canCopy, count: Math.max(1, count), app });
+  const { body } = choices;
 
   const actions = h('div', { class: 'dialog-actions' });
   const dialog = openDialog(
@@ -111,8 +234,7 @@ export function openExport(clip, edit, analysis) {
 
   const start = async () => {
     running = true;
-    store('exportMode', mode);
-    store('exportSize', size.value);
+    choices.remember();
 
     const bar = h('progress', { max: 1, value: 0 });
     const status = h('p', {}, t('export.running'));
@@ -125,9 +247,7 @@ export function openExport(clip, edit, analysis) {
     actions.replaceChildren(button({ label: t('export.cancel'), onClick: () => call('cancelExport') }));
 
     const { ok, value, error } = await call('export', clip.id, {
-      mode,
-      targetMB: size.value,
-      separate: separate.checked,
+      ...choices.value(),
       edit,
       labels: analysis?.tracks.map((track) => track.label),
     });

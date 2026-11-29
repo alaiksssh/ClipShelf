@@ -7,6 +7,16 @@ import { t } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
 
 const NEWS = {
+  '1.14.0': [
+    { key: 'news.music', symbol: 'music' },
+    { key: 'news.queue', symbol: 'queue' },
+    { key: 'news.presets', symbol: 'output' },
+    { key: 'news.stats', symbol: 'chart' },
+    { key: 'news.themes', symbol: 'image' },
+    { key: 'news.keys', symbol: 'keyboard' },
+    { key: 'news.data', symbol: 'download' },
+    { key: 'news.repair', symbol: 'wrench' },
+  ],
   '1.13.7': [
     { key: 'news.speakerMute', symbol: 'muted' },
     { key: 'news.copyDiscord', symbol: 'discord' },

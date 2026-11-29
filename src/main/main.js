@@ -9,11 +9,11 @@ const { Library } = require('./library');
 const { ObsLogs, recordingFolders } = require('./obsLogs');
 const { Derived } = require('./derived');
 const { createHandler } = require('./protocol');
-const { exportClip, hasAmf } = require('./exporter');
+const { exportClip, hasAmf, setMusicDir } = require('./exporter');
 const { Versions } = require('./versions');
 const { Compressor } = require('./compressor');
 const { Duplicates } = require('./duplicates');
-const { killAll } = require('./ffmpeg');
+const { killAll, checkDecodes, Damaged } = require('./ffmpeg');
 const { Detector } = require('./detector');
 const { GameIcons, IMAGES } = require('./gameIcons');
 const { Organizer } = require('./organizer');
@@ -26,6 +26,8 @@ const { DiscordFiles } = require('./discordFiles');
 const { Welcome, obsState, same } = require('./welcome');
 const { windowState, placeWindow } = require('./windowState');
 const { Updater, startBlocked } = require('./updater');
+const { makeExport, mergeImport } = require('./dataTransfer');
+const { MusicFiles } = require('./musicFiles');
 const i18n = require('./i18n');
 const { LANGUAGES } = require('../shared/i18n.mjs');
 
@@ -66,6 +68,7 @@ let discordFiles;
 let installed = []; // The games of the launchers, as last shown in "Ajouter un jeu".
 let programs;
 let welcome;
+let music;
 let updater;
 let freeDisks = []; // For the status bar: refreshFreeSpace().
 let openId = null; // The clip open in the editor stays where it is.
@@ -74,12 +77,34 @@ const CLOSED_MS = 10 * 1000;
 let scanned = false;
 let shortcutsWindow = null;
 
-// The bar of the window takes the colours of the theme. Keep in sync with themes.js.
-const THEME_BARS = {
-  periph: ['#0D0F14', '#8A93A6'], graphite: ['#1A1A1A', '#9A9A9A'], midnight: ['#0A0E1A', '#8B95B5'],
-  oled: ['#000000', '#8A8A8F'], sakura: ['#120C12', '#A68FA5'], forest: ['#0B120E', '#8AA394'],
+// The bar of the window takes the colours of the background. Keep in sync with shared/themes.mjs.
+const THEME_BARS = { grey: ['#161618', '#9A9AA3'], oled: ['#000000', '#8A8A8F'], light: ['#EEF0F3', '#5C6370'] };
+const ACCENT_IDS = new Set(['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'yellow']);
+// The themes of 1.13 and before became a background and a colour (OLD_THEMES in shared/themes.mjs).
+const OLD_THEMES = {
+  periph: ['grey', 'cyan'], graphite: ['grey', 'blue'], midnight: ['grey', 'violet'],
+  sakura: ['grey', 'pink'], forest: ['grey', 'green'],
 };
-const themeBar = () => THEME_BARS[settings?.data.theme] || THEME_BARS.periph;
+const themeBar = () => THEME_BARS[settings?.data.theme] || THEME_BARS.grey;
+
+/** Once, at start: a theme of an older version becomes its background and colour. */
+function migrateTheme() {
+  const old = OLD_THEMES[settings.data.theme];
+  if (!old) return;
+  [settings.data.theme] = old;
+  if (!ACCENT_IDS.has(settings.data.accent)) [, settings.data.accent] = old;
+  settings.save();
+}
+
+/** The new colours on the bars of the open windows. */
+function paintBars() {
+  const [color, symbolColor] = themeBar();
+  for (const window of [win, shortcutsWindow]) {
+    if (!window || window.isDestroyed()) continue;
+    window.setBackgroundColor(color);
+    window.setTitleBarOverlay({ color, symbolColor, height: window === win ? 51 : 46 });
+  }
+}
 let exportJob = null;
 let maximizedBefore = false;
 
@@ -129,7 +154,10 @@ function state() {
     folders: settings.data.folders.map((dir) => ({ path: dir, online: fs.existsSync(dir), sorted: gameFolders.isOn(dir) })),
     games: userGames.list().map(({ name, source }) => ({ name, source })),
     exportDir: settings.data.exportDir,
-    theme: settings.data.theme || 'periph',
+    exportPresets: settings.data.exportPresets || [],
+    shortcuts: settings.data.shortcuts || {},
+    theme: settings.data.theme || 'grey',
+    accent: settings.data.accent || 'cyan',
     categories: organizer.categories(),
     tags: organizer.createdTags(),
     logos: icons.list(),
@@ -313,6 +341,47 @@ function runExport(id, request) {
   }, t('status.export', { name: clipLabel(id) }));
 }
 
+/**
+ * Several exports in one job: whole montages, or extracts around moments. Each item is
+ * { id, edit, labels, part }, where `part` names an extract. One that fails does not stop the others.
+ * A copy is asked as "auto": it copies the picture where the montage allows it, and encodes elsewhere.
+ */
+function exportQueue(items, choice) {
+  const list = Array.isArray(items) ? items.slice(0, 500) : [];
+  return runJob(async ({ signal, onProgress, onLog }) => {
+    const done = [];
+    const skipped = [];
+    const { loadEdit, outputEdit } = await editModel;
+    for (const [i, item] of list.entries()) {
+      if (signal.aborted) break;
+      let clip;
+      try {
+        clip = library.get(item.id);
+      } catch {
+        continue;
+      }
+      const title = meta.data[clip.key]?.title || clip.name;
+      const name = item.part ? `${title} · ${item.part}` : title;
+      onLog(t('queue.item', { n: i + 1, count: list.length, name }));
+      try {
+        const request = { ...choice, mode: choice.mode === 'copy' ? 'auto' : choice.mode, edit: item.edit, labels: item.labels };
+        const result = await exportClip(clip, request, {
+          outDir: settings.data.exportDir,
+          signal,
+          onProgress: (value) => onProgress((i + value) / list.length),
+          name: item.part ? `${clip.name} - ${item.part}` : undefined,
+        });
+        await library.addExport(result.path, clip, outputEdit(loadEdit(item.edit, clip)).pieces);
+        done.push({ name, path: result.path, size: result.size });
+      } catch (error) {
+        if (signal.aborted) break;
+        skipped.push({ name, reason: error.message });
+      }
+    }
+    return { done, skipped, canceled: signal.aborted, dir: settings.data.exportDir };
+  }, t('status.queue', { count: list.length }));
+}
+
 /** Ready for Ctrl+V. When the copy fails, the file stays until the next one, to drag by hand. */
 function sendToDiscord(id, request) {
   return runJob(async (job) => {
@@ -396,6 +465,140 @@ function compress(ids) {
   }, t('status.compress'));
 }
 
+/**
+ * Decodes each clip whole, as the overwrite does with its original, and keeps what it found on the
+ * clip. On this PC a bit flipped in memory can raise a false alarm, so a damaged clip may be checked
+ * again: a clip that decodes whole loses its mark.
+ */
+function checkClips(ids) {
+  return runJob(async ({ signal, onProgress }) => {
+    const fine = [];
+    const damaged = [];
+    const skipped = [];
+    for (const [i, id] of ids.entries()) {
+      if (signal.aborted) break;
+      let clip;
+      try {
+        clip = library.get(id);
+      } catch {
+        continue; // Deleted meanwhile.
+      }
+      const name = meta.data[clip.key]?.title || clip.name;
+      if (clip.busy || clip.broken || !clip.key) {
+        skipped.push({ name, reason: t('compress.notNow') });
+        continue;
+      }
+      try {
+        await checkDecodes(clip.path, {
+          signal, low: 'idle', duration: clip.duration, onProgress: (value) => onProgress((i + value) / ids.length),
+        });
+        library.setDamaged(clip.key, null);
+        fine.push({ name });
+      } catch (error) {
+        if (signal.aborted) break;
+        if (error instanceof Damaged) {
+          library.setDamaged(clip.key, error.message);
+          damaged.push({ id: clip.id, name, reason: error.message });
+        } else skipped.push({ name, reason: error.message });
+      }
+    }
+    return { fine, damaged, skipped, canceled: signal.aborted };
+  }, t('status.check'));
+}
+
+/** Like the compression: one clip after the other, each one repaired or kept as it was. */
+function repairClips(ids) {
+  return runJob(async ({ signal, onProgress }) => {
+    const done = [];
+    const skipped = [];
+    for (const [i, id] of ids.entries()) {
+      if (signal.aborted) break;
+      let clip;
+      try {
+        clip = library.get(id);
+      } catch {
+        continue;
+      }
+      const name = meta.data[clip.key]?.title || clip.name;
+      const step = (value, phase) => onProgress((i + value) / ids.length, phase);
+      step(0);
+      try {
+        const leave = [openId, closed.until > Date.now() && closed.id].filter(Boolean);
+        if (leave.includes(clip.id)) throw new Error(t('repair.open'));
+        const result = await filesFree(() => compressor.repair(clip, { signal, onProgress: step }));
+        if (result.skipped) skipped.push({ name, reason: result.skipped });
+        else done.push({ name, ...result });
+      } catch (error) {
+        if (signal.aborted) break;
+        skipped.push({ name, reason: error.message });
+      }
+    }
+    return { done, skipped, canceled: signal.aborted };
+  }, t('status.repair'));
+}
+
+/** Audio files for the music lane of the editor, copied into the app data. */
+async function addMusic() {
+  const { MUSIC_EXTENSIONS } = await import('../shared/music.mjs');
+  const result = await dialog.showOpenDialog(win, {
+    title: t('music.pick'),
+    defaultPath: app.getPath('music'),
+    filters: [{ name: t('music.files'), extensions: MUSIC_EXTENSIONS }],
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (result.canceled) return [];
+  const added = [];
+  for (const file of result.filePaths.slice(0, 8)) added.push(await music.add(file));
+  return added;
+}
+
+/** "Exporter mes données": one JSON file, where the user chooses. */
+async function exportData() {
+  const day = new Date().toISOString().slice(0, 10);
+  const result = await dialog.showSaveDialog(win, {
+    title: t('data.exportTitle'),
+    defaultPath: path.join(app.getPath('documents'), `ClipShelf ${day}.json`),
+    filters: [{ name: 'ClipShelf', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  const data = makeExport({ meta, settings, version: app.getVersion() });
+  // Written beside, then renamed: a full disk never leaves half a file under the chosen name.
+  const part = `${result.filePath}.part`;
+  await fs.promises.writeFile(part, JSON.stringify(data));
+  await fs.promises.rename(part, result.filePath);
+  return { file: result.filePath, clips: Object.keys(data.clips).length };
+}
+
+/** "Importer des données": adds what the file holds, never removes anything. */
+async function importData() {
+  const result = await dialog.showOpenDialog(win, {
+    title: t('data.importTitle'),
+    defaultPath: app.getPath('documents'),
+    filters: [{ name: 'ClipShelf', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  let data;
+  try {
+    data = JSON.parse(await fs.promises.readFile(result.filePaths[0], 'utf8'));
+  } catch {
+    throw new Error(t('data.unreadable'));
+  }
+  const { cleanPresets } = await import('../shared/presets.mjs');
+  const { cleanShortcuts } = await import('../shared/keys.mjs');
+  let counts;
+  try {
+    counts = mergeImport(data, { meta, settings, cleanPresets, cleanShortcuts });
+  } catch {
+    throw new Error(t('data.notOurs'));
+  }
+  meta.save();
+  settings.save();
+  library.emit('change');
+  publish();
+  return counts;
+}
+
 function registerIpc() {
   handle('state', state);
   handle('rescan', () => library.scan());
@@ -410,6 +613,8 @@ function registerIpc() {
   handle('export', (id, request) => runExport(id, request));
   // Under the size Discord takes, with every track heard mixed into one: Discord plays only the
   // first. The clip itself keeps all its tracks.
+  handle('exportQueue', exportQueue);
+  handle('revealExportDir', () => shell.openPath(settings.data.exportDir));
   handle('discord', (id, request) => sendToDiscord(id, { ...request, mode: 'discord', separate: false }));
   handle('cancelExport', () => exportJob?.abort());
   // A new format gives a new id. The editor opens it again, and it must not move meanwhile.
@@ -480,12 +685,13 @@ function registerIpc() {
     if (!Object.hasOwn(THEME_BARS, id)) throw new Error(t('main.unknownTheme'));
     settings.data.theme = id;
     settings.save();
-    const [color, symbolColor] = themeBar();
-    for (const window of [win, shortcutsWindow]) {
-      if (!window || window.isDestroyed()) continue;
-      window.setBackgroundColor(color);
-      window.setTitleBarOverlay({ color, symbolColor, height: window === win ? 51 : 46 });
-    }
+    paintBars();
+    publish();
+  });
+  handle('setAccent', (id) => {
+    if (!ACCENT_IDS.has(id)) throw new Error(t('main.unknownTheme'));
+    settings.data.accent = id;
+    settings.save();
     publish();
   });
   handle('setLanguage', (id) => {
@@ -502,6 +708,25 @@ function registerIpc() {
   handle('fullScreen', fullScreen);
   handle('storage', storage);
   handle('compress', compress);
+  handle('checkClips', checkClips);
+  handle('exportData', exportData);
+  handle('addMusic', addMusic);
+  handle('setShortcuts', async (map) => {
+    const { cleanShortcuts } = await import('../shared/keys.mjs');
+    settings.data.shortcuts = cleanShortcuts(map);
+    settings.save();
+    publish();
+    // An open list of shortcuts shows the new keys.
+    if (shortcutsWindow && !shortcutsWindow.isDestroyed()) shortcutsWindow.close();
+  });
+  handle('importData', importData);
+  handle('setExportPresets', async (list) => {
+    const { cleanPresets } = await import('../shared/presets.mjs');
+    settings.data.exportPresets = cleanPresets(list);
+    settings.save();
+    publish();
+  });
+  handle('repairClips', repairClips);
   handle('joinReplays', joinReplays);
 
   handle('chooseLogo', async (game) => {
@@ -623,8 +848,9 @@ function registerIpc() {
 
 /** The pages build their texts once, in the language and theme given in their address. */
 function pageUrl(page) {
-  const theme = encodeURIComponent(settings.data.theme || 'periph');
-  return `shelf://app/ui/${page}?lang=${i18n.language()}&theme=${theme}`;
+  const theme = encodeURIComponent(settings.data.theme || 'grey');
+  const accent = encodeURIComponent(settings.data.accent || 'cyan');
+  return `shelf://app/ui/${page}?lang=${i18n.language()}&theme=${theme}&accent=${accent}`;
 }
 
 /** Shortcuts in a window of their own, which can stay open next to the app. */
@@ -650,7 +876,8 @@ function openShortcuts() {
   shortcutsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   shortcutsWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   shortcutsWindow.on('closed', () => { shortcutsWindow = null; });
-  shortcutsWindow.loadURL(pageUrl('shortcuts.html'));
+  // The keys the user changed, for the list.
+  shortcutsWindow.loadURL(`${pageUrl('shortcuts.html')}&keys=${encodeURIComponent(JSON.stringify(settings.data.shortcuts || {}))}`);
 }
 
 /** The window covers the screen only while the editor shows the video alone. */
@@ -744,6 +971,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     // The index and the duplicate results can be read again from the clips.
     settings = new Store(path.join(data, 'settings.json'), {}, { backups: BACKUP_DAYS });
     i18n.setLanguage(settings.data.language); // English unless another language was chosen.
+    migrateTheme();
     if (!Array.isArray(settings.data.folders)) settings.data.folders = defaultFolders(videos);
     // Made by the first export (exporter.js): until then the user may choose another one.
     settings.data.exportDir ||= path.join(videos, 'Exports');
@@ -761,6 +989,11 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     derived = new Derived(path.join(data, 'derived'));
     versions = new Versions({ library, trashItem: trashWhenFree });
     compressor = new Compressor({ library, trashItem: trashWhenFree });
+    music = new MusicFiles(path.join(data, 'music'));
+    setMusicDir(music.dir);
+    // Files that no saved montage uses any more, kept a day in case the editor held one.
+    music.prune(new Set(Object.values(meta.data).flatMap((saved) => (Array.isArray(saved?.edit?.music) ? saved.edit.music : [])
+      .map((item) => item?.file)))).catch((error) => console.error('Cannot prune music files:', error.message));
     duplicates = new Duplicates({
       library,
       store: new Store(path.join(data, 'duplicates.json')),
@@ -824,7 +1057,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       sortClips();
     });
 
-    protocol.handle('shelf', createHandler({ library, derived, icons }));
+    protocol.handle('shelf', createHandler({ library, derived, icons, music }));
     registerIpc();
     createWindow();
     updater = new Updater({

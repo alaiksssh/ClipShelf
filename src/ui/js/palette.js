@@ -5,9 +5,10 @@ import { t, language } from './i18n.js';
 import * as format from './format.js';
 import { rankItems } from '/shared/palette.mjs';
 import { LANGUAGES } from '/shared/i18n.mjs';
-import { THEMES } from './themes.js';
+import { THEME_BASES, THEME_ACCENTS } from './themes.js';
 import { openSettings } from './dialogs.js';
 import { openStorage } from './storage.js';
+import { openStats } from './stats.js';
 import { openAddGame } from './addGame.js';
 import { openDuplicates } from './duplicates.js';
 import { openNews } from './news.js';
@@ -51,12 +52,14 @@ function itemsOf(app) {
     command('info', t('info.title'), inLibrary(() => library.toggleInfo()), 'Ctrl+I'),
     command('gear', t('settings.title'), () => openSettings(app)),
     command('drive', t('storage.title'), () => openStorage(app)),
+    command('chart', t('stats.title'), () => openStats(app)),
     command('duplicate', t('dup.menu'), () => openDuplicates(app)),
     command('plus', t('games.add'), () => openAddGame(app)),
     command('keyboard', t('settings.showShortcuts'), () => call('showShortcuts')),
     command('history', t('news.open'), () => openNews(app.state.version, { afterUpdate: false })),
     command('refresh', t('lib.refresh'), () => call('rescan')),
-    ...THEMES.map((theme) => ({ ...command('image', t('palette.theme', { name: theme.name }), () => call('setTheme', theme.id)), weight: 1 })),
+    ...THEME_BASES.map((theme) => ({ ...command('image', t('palette.theme', { name: theme.name }), () => call('setTheme', theme.id)), weight: 1 })),
+    ...THEME_ACCENTS.map((accent) => ({ ...command('image', t('palette.accent', { name: accent.name }), () => call('setAccent', accent.id)), weight: 1 })),
     ...LANGUAGES.filter(({ id }) => id !== language)
       .map(({ id, name }) => ({ ...command('title', name, () => call('setLanguage', id)), detail: t('settings.language'), weight: 1 })),
     ...gameNames.map((name) => ({ icon: 'game', label: name, detail: t('palette.game'), weight: 1, run: inLibrary(() => library.chooseGame(name)) })),

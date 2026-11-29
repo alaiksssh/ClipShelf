@@ -128,6 +128,8 @@ class Versions {
       });
     } catch (error) {
       if (!(error instanceof Damaged)) throw error;
+      // The card then says so, and the menu of the clip offers to repair it.
+      this.library.setDamaged(clip.key, error.message);
       throw new Error(t('job.sourceDamaged'));
     }
 

@@ -1,7 +1,9 @@
-// A saved edit: { version: 2, pieces, tracks, ratio, position, zone }.
+// A saved edit: { version: 2, pieces, tracks, ratio, position, zone, music }.
+// `music` lists the audio files laid under the clip (music.mjs); older edits have none.
 // `zone` is [start, end] in the montage, or null: what playback, export and overwrite keep.
 import { RATIOS, clamp, cropRect } from './geometry.mjs';
 import { cleanTransition, blendsPicture } from './transitions.mjs';
+import { cleanMusic, musicInZone } from './music.mjs';
 import { VIDEO, MIN_SPEED, MAX_SPEED, MAX_PIECE_VOLUME, MIN_LENGTH, EPS, muteRange, hasOverlap, pieceAt, sourceAt, totalLength, copySpan, onLane } from './pieces.mjs';
 
 export const VERSION = 2;
@@ -32,6 +34,7 @@ export function createEdit(clip, analysis) {
     ratio: 'original',
     position: 0.5,
     zone: null,
+    music: [],
   };
 }
 
@@ -109,6 +112,7 @@ export function loadEdit(saved, clip) {
     zone: Array.isArray(saved.zone) && saved.zone.every(Number.isFinite) && saved.zone[1] > saved.zone[0]
       ? [Math.max(0, saved.zone[0]), saved.zone[1]]
       : null,
+    music: cleanMusic(saved.music),
   };
 }
 
@@ -146,7 +150,10 @@ export function zoneOf(edit) {
 /** What is exported or saved: the zone only, starting at zero. */
 export function outputEdit(edit) {
   const zone = zoneOf(edit);
-  return zone ? { ...edit, pieces: copySpan(edit.pieces, zone), zone: null } : { ...edit, zone: null };
+  const music = edit.music || [];
+  return zone
+    ? { ...edit, pieces: copySpan(edit.pieces, zone), music: musicInZone(music, zone), zone: null }
+    : { ...edit, music, zone: null };
 }
 
 /**

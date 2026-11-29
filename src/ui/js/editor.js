@@ -17,6 +17,7 @@ import { VIDEO_KINDS, DURATIONS, DEFAULT_DURATION, transitionsOf } from '/shared
 import { categoryColor, pickCategory } from './categories.js';
 import { t } from './i18n.js';
 import { VideoAlone } from './videoAlone.js';
+import { actionOf, hintOf } from './keys.js';
 
 const HISTORY = 200;
 // Heights the bar above the tools can give the timeline, in pixels. Below the lowest one only the
@@ -25,8 +26,10 @@ const TIMELINE_MIN = 60;
 const STAGE_MIN = 140;
 // The keys the video alone answers to: playback, marks and details only, since the montage is out
 // of sight.
-const VIDEO_KEYS = new Set([' ', 'arrowleft', 'arrowright', 'home', 'end', 'b', 'escape']);
-const VIDEO_CTRL_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'i', 'm']);
+// Over the clip alone, only playback works: montage keys would edit out of sight.
+const VIDEO_KEYS = new Set(['arrowleft', 'arrowright', 'home', 'end', 'escape']);
+const VIDEO_CTRL_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'i']);
+const VIDEO_ACTIONS = new Set(['playPause', 'mark', 'sound']);
 
 const sameEdit = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const SAVE_DELAY = 500;
@@ -639,7 +642,7 @@ export class Editor {
         {
           icon: piece.muted ? 'volume' : 'muted',
           label: piece.muted ? t('editor.unmute') : t('editor.mute'),
-          hint: 'M',
+          hint: hintOf('mute'),
           run: () => commands.toggleMuted(),
         },
         sound && { icon: 'link', label: t('editor.unlink'), run: () => commands.unlink() },
@@ -751,9 +754,9 @@ export class Editor {
       anchor: event.currentTarget,
       keyboard: event.detail === 0,
       items: [
-        { icon: 'title', label: t('actions.nameTitle'), hint: 'F2', run: () => this.editTitle() },
+        { icon: 'title', label: t('actions.nameTitle'), hint: hintOf('rename'), run: () => this.editTitle() },
         { icon: 'game', label: t('lib.chooseGame'), run: () => actions.game([this.clip]) },
-        { icon: 'tag', label: t('lib.tagsMenu'), hint: 'T', run: () => actions.tag([this.clip]) },
+        { icon: 'tag', label: t('lib.tagsMenu'), hint: hintOf('tags'), run: () => actions.tag([this.clip]) },
         '-',
         { icon: 'pencil', label: t('lib.renameFile'), run: () => this.rename() },
         { icon: 'folder', label: t('lib.reveal'), run: () => actions.reveal(this.clip) },
@@ -814,7 +817,7 @@ export class Editor {
   export() {
     this.player.pause();
     this.flush();
-    openExport(this.clip, outputEdit(this.edit), this.analysis);
+    openExport(this.clip, outputEdit(this.edit), this.analysis, this.app);
   }
 
   discord() {
@@ -891,13 +894,15 @@ export class Editor {
     }
     const key = event.key.toLowerCase();
     const { player, commands, timeline } = this;
+    // The keys the user can change come first; the fixed ones below never hold them.
+    const action = actionOf(event, 'editor');
     if (event.altKey && key === 'enter') {
       event.preventDefault();
       this.setVideoOnly(!this.videoOnly);
       return;
     }
     if (this.videoOnly) {
-      if (!(event.ctrlKey ? VIDEO_CTRL_KEYS : VIDEO_KEYS).has(key)) return;
+      if (action ? !VIDEO_ACTIONS.has(action) : !(event.ctrlKey ? VIDEO_CTRL_KEYS : VIDEO_KEYS).has(key)) return;
       this.alone.wake();
       if (key === 'escape' || (event.ctrlKey && key === 'i')) {
         event.preventDefault();
@@ -916,18 +921,44 @@ export class Editor {
       player.seek(player.time + direction * (event.shiftKey ? 1 : 1 / (this.clip.fps || 30)));
     };
 
+    const actions = {
+      playPause: () => player.toggle(),
+      mark: () => this.moments.mark(),
+      split: () => commands.split(),
+      zoneStart: () => commands.zoneEdge('start'),
+      zoneEnd: () => commands.zoneEdge('end'),
+      mute: () => commands.mute(),
+      toolSelect: () => this.setTool('select'),
+      toolRazor: () => this.setTool('razor'),
+      toolRazorTrack: () => this.setTool('razorTrack'),
+      toolRange: () => this.setTool('range'),
+      magnet: () => this.setOption('magnet', !this.magnet),
+      link: () => this.setOption('linked', !this.linked),
+      fit: () => timeline.fit(),
+      transition: () => commands.transitionAtPlayhead(),
+      sound: () => this.toggleSound(),
+      undo: () => this.travel(-1),
+      redo: () => this.travel(1),
+      export: () => this.export(),
+      overwrite: () => this.overwrite(),
+      favorite: () => this.app.actions.favorite([this.clip]),
+      tags: () => this.app.actions.tag([this.clip]),
+      rename: () => this.editTitle(),
+    };
+    if (action && Object.hasOwn(actions, action)) {
+      event.preventDefault();
+      if (target.matches('button, input')) target.blur();
+      actions[action]();
+      return;
+    }
+
     const shortcuts = event.ctrlKey
       ? {
-        z: () => this.travel(event.shiftKey ? 1 : -1),
-        y: () => this.travel(1),
-        e: () => this.export(),
-        s: () => this.overwrite(),
+        z: () => event.shiftKey && this.travel(1),
         a: () => commands.selectAll(),
         c: () => commands.copy(),
         v: () => commands.paste(),
         d: () => commands.duplicate(),
-        t: () => commands.transitionAtPlayhead(),
-        m: () => this.toggleSound(),
         x: () => event.shiftKey && commands.clearZone(),
         arrowleft: () => this.skip(-SKIP),
         arrowright: () => this.skip(SKIP),
@@ -935,31 +966,15 @@ export class Editor {
         arrowdown: () => this.moments.jump(1),
       }
       : {
-        ' ': () => player.toggle(),
         arrowleft: () => nudge(-1),
         arrowright: () => nudge(1),
-        b: () => this.moments.mark(),
-        t: () => this.app.actions.tag([this.clip]),
-        f2: () => this.editTitle(),
         arrowup: () => commands.jumpToCut(-1),
         arrowdown: () => commands.jumpToCut(1),
         home: () => player.seek(0),
         end: () => player.seek(player.length),
-        v: () => this.setTool('select'),
-        c: () => this.setTool('razor'),
-        x: () => this.setTool('razorTrack'),
-        r: () => this.setTool('range'),
-        n: () => this.setOption('magnet', !this.magnet),
-        l: () => this.setOption('linked', !this.linked),
-        s: () => commands.split(),
-        i: () => commands.zoneEdge('start'),
-        o: () => commands.zoneEdge('end'),
-        m: () => commands.mute(),
-        f: () => this.app.actions.favorite([this.clip]),
         '+': () => timeline.zoom(1.5),
         '=': () => timeline.zoom(1.5),
         '-': () => timeline.zoom(1 / 1.5),
-        0: () => timeline.fit(),
         delete: () => commands.remove(),
         backspace: () => commands.remove(),
         escape: () => this.escape(),

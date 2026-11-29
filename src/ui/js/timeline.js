@@ -10,6 +10,7 @@ import { Painter, TRACK_COLORS, EDGE, prepareCanvas, visiblePieces, transitionBo
 import { Scrub, SelectRange, Move, Trim, ZoneEdge, TransitionLength } from './gestures.js';
 import { transitionsOf } from '/shared/transitions.mjs';
 import { MomentLane } from './momentLane.js';
+import { MusicLane } from './musicLane.js';
 import { t } from './i18n.js';
 
 const HEAD = 236;
@@ -43,6 +44,7 @@ export class Timeline {
     this.message = t('timeline.analysing');
     this.painter = new Painter(editor.clip, () => this.draw());
     this.momentLane = new MomentLane(this);
+    this.musicLane = new MusicLane(this);
     this.build();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.el);
@@ -77,6 +79,7 @@ export class Timeline {
         video),
       tracks,
       !tracks.length && h('div', { class: 'row track' }, h('div', { class: 'row-head' }, t('timeline.noTracks'))),
+      this.musicLane.row,
       this.playhead);
 
     this.hint = h('div', { class: 'trim-hint', hidden: true });
@@ -650,6 +653,7 @@ export class Timeline {
     if (!this.gesture) this.hideHint();
     this.stretch();
     this.momentLane.update();
+    this.musicLane.update();
     this.layout();
     this.updateHeads();
     this.draw();
@@ -695,6 +699,7 @@ export class Timeline {
     // While dragging, the handles would only get in the way.
     const pullable = editor.tool === 'select' && !this.gesture;
     this.momentLane.place(scale, this.offset - (this.trim?.shift || 0), this.trim?.pieces);
+    this.musicLane.place(scale, this.offset);
 
     const rulerContext = prepareCanvas(this.rulerCanvas, width, RULER_HEIGHT);
     const zone = zoneOf(edit);

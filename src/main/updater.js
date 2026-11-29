@@ -139,6 +139,8 @@ class Updater {
     // Its own install at quit is silent: nothing shows for a minute, and a ClipShelf opened meanwhile
     // is the old one, closed by the installer. Ours shows the progress and does not reopen the app.
     autoUpdater.autoInstallOnAppQuit = false;
+    // Releases carry the full installer, never a web installer; without this it warns at every check.
+    autoUpdater.disableWebInstaller = true;
     this.app.once('quit', (_, exitCode) => {
       if (this.ready && !this.installing && exitCode === 0) this.updater.install(false, false);
     });

@@ -1,25 +1,30 @@
 import { t } from './i18n.js';
-// Every shortcut of the app, grouped as on screen. Keys without words, such as "B", show as they are.
-export const SHORTCUTS = [
+import { keyOf } from './keys.js';
+
+const both = (a, b) => `${keyOf(a)} / ${keyOf(b)}`;
+
+// Every shortcut of the app, grouped as on screen, with the keys the user chose. Keys without
+// words, such as "B", show as they are.
+export const shortcutList = () => [
   [t('sc.playback'), [
-    [t('key.space'), t('sc.playPause')],
+    [keyOf('playPause'), t('sc.playPause')],
     ['← →', t('sc.frames')],
     ['Ctrl + ← →', t('sc.skip')],
-    ['Ctrl + M', t('sc.muteAll')],
+    [keyOf('sound'), t('sc.muteAll')],
     [t('key.homeEnd'), t('sc.ends')],
     [t('sc.dragTimeKey'), t('sc.dragTime')],
     [t('sc.clickTimeKey'), t('sc.clickTime')],
   ]],
   [t('moments.title'), [
     ['Ctrl + ↑ ↓', t('sc.moments')],
-    ['B', t('sc.mark')],
+    [keyOf('mark'), t('sc.mark')],
     [t('key.dblclick'), t('sc.nameMoment')],
   ]],
   [t('sc.montage'), [
-    ['V / C / R', t('sc.tools')],
-    ['X', t('sc.razorTrack')],
-    ['S', t('sc.split')],
-    ['I / O', t('sc.zone')],
+    [`${keyOf('toolSelect')} / ${keyOf('toolRazor')} / ${keyOf('toolRange')}`, t('sc.tools')],
+    [keyOf('toolRazorTrack'), t('sc.razorTrack')],
+    [keyOf('split'), t('sc.split')],
+    [both('zoneStart', 'zoneEnd'), t('sc.zone')],
     [t('key.clearZone'), t('zone.remove')],
     [t('sc.dragEndKey'), t('sc.dragEnd')],
     ['↑ ↓', t('sc.cuts')],
@@ -29,12 +34,12 @@ export const SHORTCUTS = [
     [t('key.dblclick'), t('sc.dblRestore')],
     ['Alt', t('sc.alt')],
     [t('key.ctrlClick'), t('sc.addSelection')],
-    ['N / L', t('sc.magnetLink')],
-    ['M', t('sc.mute')],
-    ['Ctrl + T', t('sc.transition')],
+    [both('magnet', 'link'), t('sc.magnetLink')],
+    [keyOf('mute'), t('sc.mute')],
+    [keyOf('transition'), t('sc.transition')],
     [t('key.delete'), t('sc.delete')],
     ['Ctrl + C / V / D', t('sc.clipboard')],
-    ['Ctrl + Z / Y', t('sc.undo')],
+    [both('undo', 'redo'), t('sc.undo')],
     [t('key.escape'), t('sc.escape')],
   ]],
   [t('sc.view'), [
@@ -42,23 +47,23 @@ export const SHORTCUTS = [
     [t('sc.resizeVideoKey'), t('sc.resizeVideo')],
     [t('key.ctrlWheel'), t('sc.zoomTimeline')],
     ['+ / −', t('sc.zoom')],
-    ['0', t('lib.showAll')],
+    [keyOf('fit'), t('lib.showAll')],
   ]],
   [t('sc.clips'), [
     ['Ctrl + K', t('palette.title')],
     ['Ctrl + I', t('info.title')],
-    ['F2', t('actions.nameTitle')],
-    ['T', t('lib.tags')],
-    ['C', t('sc.category')],
+    [keyOf('rename'), t('actions.nameTitle')],
+    [keyOf('tags'), t('lib.tags')],
+    [keyOf('category'), t('sc.category')],
     [t('key.ctrlClick'), t('sc.several')],
     [t('sc.tagClickKey'), t('sc.tagClick')],
     [t('sc.dragClipKey'), t('sc.dragClip')],
     [t('sc.dragTagKey'), t('sc.dragTag')],
-    ['F', t('sc.favorite')],
+    [keyOf('favorite'), t('sc.favorite')],
     [t('key.delete'), t('sc.trash')],
     ['Ctrl + F', t('lib.find')],
-    ['Ctrl + S', t('sc.overwrite')],
-    ['Ctrl + E', t('export.title')],
-    ['Ctrl + C', t('sc.discord')],
+    [keyOf('overwrite'), t('sc.overwrite')],
+    [keyOf('export'), t('export.title')],
+    [keyOf('discord'), t('sc.discord')],
   ]],
 ];
