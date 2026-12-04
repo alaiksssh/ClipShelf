@@ -324,6 +324,22 @@ export default {
   "hint.razor": "Click to cut with the linked tracks. X: scissors for one track.",
   "hint.razorTrack": "Click a track to cut only that one.",
   "hint.select": "Pull an edge outward to bring back what is cut, inward to shorten.",
+  "import.copied": {
+    "one": "1 clip added.",
+    "other": "{count} clips added."
+  },
+  "import.dropHere": "Drop to add the videos here",
+  "import.failed": {
+    "one": "A video could not be copied: {reason}",
+    "other": "{count} videos could not be copied. First reason: {reason}"
+  },
+  "import.known": {
+    "one": "This clip is already in the library.",
+    "other": "These {count} clips are already in the library."
+  },
+  "import.noFolder": "No clip folder is available. Add one in Settings.",
+  "import.noVideo": "No video among the dropped files.",
+  "import.short": "The copy is incomplete.",
   "info.category": "Category",
   "info.codec": "Codec",
   "info.deaths": {
@@ -462,6 +478,7 @@ export default {
   "lib.nothing": "Nothing here",
   "lib.nothingFor": "Nothing for “{query}”",
   "lib.onThumbnail": "On the thumbnail",
+  "lib.openFolder": "Open the folder",
   "lib.reading": "Reading the clips…",
   "lib.refresh": "Refresh",
   "lib.renameFile": "Rename the file",
@@ -627,6 +644,7 @@ export default {
   "news.data": "Export your data (names, tags, marks, montages, games, presets) to one file, and import it on another PC or after a new install.",
   "news.discord": "Export for Discord: every heard track in one, under a size, copied for Ctrl+V.",
   "news.discordIntact": "Export for Discord, “Intact”: the picture as recorded when the montage allows it. Nothing starts before “Export”.",
+  "news.dropFiles": "Drop videos from the Explorer onto a game or onto the page: they are copied into your clip folder and take that game, category, tags or favourite.",
   "news.duplicates": "Duplicate replays: replays of the OBS buffer saved close together share pictures. Join them into one clip or remove the shared part, without re-encoding.",
   "news.editorFixes": "Editor fixes: the selection after a cut, shortcuts blocked after a drag, empty undo steps.",
   "news.exeLogos": "Each game gets the icon of its program as its logo.",
@@ -646,6 +664,7 @@ export default {
   "news.ok": "Got it",
   "news.older": "Older version (←)",
   "news.open": "What's new",
+  "news.openFolder": "“Open the folder” in the right-click menu of a game, of “All my clips” and of the page opens the folder that holds its clips.",
   "news.openPlays": "A clip opened from the library starts playing; the preview of a card plays its montage.",
   "news.page": "{n} / {total}",
   "news.palette": "Ctrl+K opens a palette: a few letters find a command, a clip, a game or a tag.",
@@ -954,6 +973,7 @@ export default {
   "status.discord": "Discord: {name}",
   "status.export": "Export: {name}",
   "status.free": "{drive} {size} free",
+  "status.import": "Adding clips",
   "status.join": "Duplicate replays",
   "status.overwrite": "Overwrite: {name}",
   "status.queue": {
