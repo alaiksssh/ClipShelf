@@ -684,6 +684,29 @@ body.dragging-items * { cursor: grabbing !important; user-select: none; }
   outline-offset: 1px;
   background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
 }
+
+/* Videos dragged from the Explorer over the page: a frame, and a hint that stays in sight at the bottom. */
+.content.file-drop {
+  border-radius: var(--radius-card);
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.content.file-drop::after {
+  content: attr(data-drop-hint);
+  position: sticky;
+  bottom: 18px;
+  display: block;
+  width: fit-content;
+  margin: 24px auto 0;
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-banner);
+  background: var(--surface-alt);
+  font-weight: 600;
+  pointer-events: none;
+}
 /* Grid or list, and the info panel beside the clips. */
 .main-body { display: flex; flex: 1; min-height: 0; }
 

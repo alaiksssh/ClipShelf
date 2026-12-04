@@ -258,8 +258,12 @@ class Library extends EventEmitter {
   }
 
   update(ids, patch) {
-    for (const id of ids) {
-      const { key } = this.get(id);
+    this.updateKeys(ids.map((id) => this.get(id).key), patch);
+  }
+
+  /** The same change, by content key: a dropped video takes its details before a scan finds it. */
+  updateKeys(keys, patch) {
+    for (const key of keys) {
       if (!key) continue;
       const meta = { ...this.meta.data[key] };
       if (typeof patch.favorite === 'boolean') meta.favorite = patch.favorite;
@@ -404,4 +408,4 @@ class Library extends EventEmitter {
   }
 }
 
-module.exports = { Library, fingerprint };
+module.exports = { Library, fingerprint, walk, freeName, EXTENSIONS };

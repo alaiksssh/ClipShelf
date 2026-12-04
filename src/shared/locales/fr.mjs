@@ -324,6 +324,22 @@ export default {
   "hint.razor": "Clique pour couper avec les pistes liées. X : ciseaux pour une seule piste.",
   "hint.razorTrack": "Clique une piste pour couper uniquement celle-là.",
   "hint.select": "Tire un bord vers l’extérieur pour remettre ce qui est coupé, vers l’intérieur pour raccourcir.",
+  "import.copied": {
+    "one": "1 clip ajouté.",
+    "other": "{count} clips ajoutés."
+  },
+  "import.dropHere": "Dépose pour ajouter les vidéos ici",
+  "import.failed": {
+    "one": "Une vidéo n’a pas pu être copiée : {reason}",
+    "other": "{count} vidéos n’ont pas pu être copiées. Première raison : {reason}"
+  },
+  "import.known": {
+    "one": "Ce clip est déjà dans la bibliothèque.",
+    "other": "Ces {count} clips sont déjà dans la bibliothèque."
+  },
+  "import.noFolder": "Aucun dossier de clips n’est disponible. Ajoutes-en un dans les Réglages.",
+  "import.noVideo": "Aucune vidéo parmi les fichiers déposés.",
+  "import.short": "La copie est incomplète.",
   "info.category": "Catégorie",
   "info.codec": "Codec",
   "info.deaths": {
@@ -462,6 +478,7 @@ export default {
   "lib.nothing": "Rien ici",
   "lib.nothingFor": "Rien pour « {query} »",
   "lib.onThumbnail": "Sur la miniature",
+  "lib.openFolder": "Ouvrir le dossier",
   "lib.reading": "Lecture des clips…",
   "lib.refresh": "Actualiser",
   "lib.renameFile": "Renommer le fichier",
@@ -627,6 +644,7 @@ export default {
   "news.data": "Exporte tes données (noms, tags, marques, montages, jeux, préréglages) dans un fichier, et importe-les sur un autre PC ou après une réinstallation.",
   "news.discord": "Exporter pour Discord : toutes les pistes entendues en une, sous une taille, copié pour Ctrl+V.",
   "news.discordIntact": "Export pour Discord, « Intacte » : l’image telle qu’enregistrée quand le montage le permet. Rien ne part avant « Exporter ».",
+  "news.dropFiles": "Dépose des vidéos depuis l’Explorateur sur un jeu ou sur la page : elles sont copiées dans ton dossier de clips et prennent ce jeu, cette catégorie, ces tags ou le favori.",
   "news.duplicates": "Replays en double : les replays du tampon d’OBS enregistrés de près partagent des images. Fusionne-les en un clip ou enlève la partie en double, sans réencodage.",
   "news.editorFixes": "Éditeur corrigé : la sélection après une coupe, les raccourcis bloqués après un glissement, les annulations vides.",
   "news.exeLogos": "Chaque jeu prend l’icône de son programme comme logo.",
@@ -646,6 +664,7 @@ export default {
   "news.ok": "Compris",
   "news.older": "Version précédente (←)",
   "news.open": "Nouveautés",
+  "news.openFolder": "« Ouvrir le dossier » dans le menu clic droit d’un jeu, de « Tous mes clips » et de la page ouvre le dossier qui contient ses clips.",
   "news.openPlays": "Un clip ouvert depuis la bibliothèque se lance ; l’aperçu d’une carte lit son montage.",
   "news.page": "{n} / {total}",
   "news.palette": "Ctrl+K ouvre une palette : quelques lettres trouvent une commande, un clip, un jeu ou un tag.",
@@ -954,6 +973,7 @@ export default {
   "status.discord": "Discord : {name}",
   "status.export": "Export : {name}",
   "status.free": "{drive} {size} libres",
+  "status.import": "Ajout de clips",
   "status.join": "Replays en double",
   "status.overwrite": "Écrasement : {name}",
   "status.queue": {

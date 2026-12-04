@@ -195,7 +195,15 @@ export class Library {
       onClick: (event) => {
         if (!event.target.closest('.card, .list-row')) this.select([]);
       },
+      // The page of a game, or of all the clips, is a folder on disk. A category is not.
+      onContextmenu: (event) => {
+        if (event.target.closest('.card, .list-row')) return;
+        event.preventDefault();
+        const game = this.folderGame();
+        if (game !== undefined) this.folderMenu(event, game);
+      },
     });
+    this.watchFileDrops();
     this.info = h('aside', { class: 'info-panel', hidden: !this.infoOpen, 'aria-label': t('info.title') });
     // A tab at the edge of the panel folds it away, and brings it back from the edge of the window.
     this.infoTab = h('button', { class: 'side-tab', onClick: () => this.toggleInfo() }, icon('next'));
@@ -486,6 +494,7 @@ export class Library {
         title: t('lib.allTitle'),
         'aria-pressed': String(!this.filtered),
         onClick: () => this.clearFilters(),
+        onContextmenu: (event) => this.folderMenu(event, null),
       },
       h('span', { class: 'badge-icon' }, icon('grid')),
       h('span', { class: 'name' }, t('lib.allClips')),
@@ -597,12 +606,106 @@ export class Library {
       y: event.clientY,
       title: name,
       items: [
+        { icon: 'folder', label: t('lib.openFolder'), run: () => call('revealFolder', name) },
+        '-',
         { icon: 'image', label: t('games.chooseLogo'), run: () => call('chooseLogo', name) },
         { icon: 'refresh', label: t('games.autoLogo'), run: () => call('automaticLogo', name) },
         // Its clips keep their game: only the entry of the column goes.
         ...(added ? ['-', { icon: 'close', label: t('games.remove'), run: () => call('removeGame', name) }] : []),
       ],
     });
+  }
+
+  /** "Ouvrir le dossier" of a game, or of the whole library when `game` is null. */
+  folderMenu(event, game) {
+    event.preventDefault();
+    showMenu({
+      x: event.clientX,
+      y: event.clientY,
+      title: game ?? t('lib.allClips'),
+      items: [{ icon: 'folder', label: t('lib.openFolder'), run: () => call('revealFolder', game) }],
+    });
+  }
+
+  /** The game whose folder the page shows: null for all the clips, undefined when the page is no folder. */
+  folderGame() {
+    const { view, scope, games, categories, tags } = this.filter;
+    if (view !== 'all' || categories.length || tags.length) return undefined;
+    if (scope === 'games') return games.length === 1 ? games[0] : undefined;
+    return games.length ? undefined : null;
+  }
+
+  /** What a video dropped on the page takes: the game, category, tags or favourite shown. */
+  pagePatch() {
+    const { view, scope, games, categories, tags } = this.filter;
+    const patch = {};
+    if (scope === 'games' && games.length === 1) patch.game = games[0];
+    if (categories.length === 1) patch.category = categories[0];
+    if (tags.length) patch.addTags = [...tags];
+    if (view === 'favorites') patch.favorite = true;
+    return patch;
+  }
+
+  /**
+   * Videos dragged from the Explorer: dropped on an entry of the rail, they take its game, category
+   * or tag; dropped on the page, what the page shows. The main process copies them into a clip folder.
+   */
+  watchFileDrops() {
+    let marked = null;
+    let timer = null;
+    const unmark = () => {
+      clearTimeout(timer);
+      marked?.classList.remove('drop-target', 'file-drop');
+      marked = null;
+    };
+    const targetOf = (event) => {
+      if (!event.dataTransfer?.types.includes('Files') || document.querySelector('dialog[open]')) return null;
+      return event.target.closest(`${CLIP_TARGETS}, .rail .game.everything`)
+        || (event.target.closest('.main') && this.content) || null;
+    };
+    this.root.addEventListener('dragover', (event) => {
+      const target = targetOf(event);
+      if (target !== marked) {
+        unmark();
+        marked = target;
+        marked?.classList.add(target === this.content ? 'file-drop' : 'drop-target');
+      }
+      if (!target) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      // No event says that a drag left for good: the mark goes when the events stop.
+      clearTimeout(timer);
+      timer = setTimeout(unmark, 250);
+    });
+    this.content.dataset.dropHint = t('import.dropHere');
+    this.root.addEventListener('drop', (event) => {
+      const target = targetOf(event);
+      unmark();
+      if (!target) return;
+      event.preventDefault();
+      // An array: the bridge to the preload does not carry a FileList.
+      const paths = window.bridge.pathsOf([...event.dataTransfer.files]);
+      if (paths.length) this.importFiles(paths, target === this.content ? this.pagePatch() : this.targetPatch(target));
+    });
+  }
+
+  /** What a video dropped on an entry of the rail takes. */
+  targetPatch(target) {
+    const { category, tag, game } = target.dataset;
+    if (category !== undefined) return { category };
+    if (tag !== undefined) return { addTags: [tag] };
+    if (game !== undefined) return { game };
+    if (target.classList.contains('favorites')) return { favorite: true };
+    return {};
+  }
+
+  async importFiles(paths, patch) {
+    const { ok, value } = await call('importClips', paths, patch);
+    if (!ok || value?.canceled) return;
+    const { copied, known, failed } = value;
+    if (copied) toast(t('import.copied', { count: copied }));
+    else if (known && !failed.length) toast(t('import.known', { count: known }));
+    if (failed.length) toast(t('import.failed', { count: failed.length, reason: failed[0].reason }), 'error');
   }
 
   /** Clips recorded since this version came and not opened yet; shown only while there are some. */

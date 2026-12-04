@@ -19,6 +19,7 @@ const { GameIcons, IMAGES } = require('./gameIcons');
 const { Organizer } = require('./organizer');
 const { UserGames } = require('./userGames');
 const { GameFolders } = require('./gameFolders');
+const { folderToShow, importFiles } = require('./importer');
 const { Programs } = require('./programs');
 const { installedGames, programsIn, mainProgram, plainName } = require('./launchers');
 const clipboardFiles = require('./clipboardFiles');
@@ -611,6 +612,21 @@ function registerIpc() {
     await derived.proxy(library.get(id));
   });
   handle('reveal', (id) => shell.showItemInFolder(library.get(id).path));
+  // The folder of a game, or of the whole library when `game` is null.
+  handle('revealFolder', async (game = null) => {
+    const dir = folderToShow(library.list(), { ...settings.data, game: typeof game === 'string' ? game : null });
+    if (!dir) throw new Error(t('import.noFolder'));
+    const problem = await shell.openPath(dir);
+    if (problem) throw new Error(problem);
+  });
+  // Videos dropped from the Explorer: copied into a clip folder with the details of where they fell.
+  handle('importClips', (paths, patch) => {
+    if (!Array.isArray(paths) || !paths.every((file) => typeof file === 'string' && path.isAbsolute(file))) {
+      throw new Error(t('import.noVideo'));
+    }
+    return runJob(({ signal, onProgress }) => importFiles(paths, { library, settings, patch, signal, onProgress }),
+      t('status.import'));
+  });
   handle('copyPath', (id) => clipboard.writeText(library.get(id).path));
   handle('export', (id, request) => runExport(id, request));
   // Under the size Discord takes, with every track heard mixed into one: Discord plays only the
