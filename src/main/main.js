@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, protocol, shell, clipboard, screen } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, protocol, shell, clipboard, screen } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
@@ -79,14 +79,22 @@ let scanned = false;
 let shortcutsWindow = null;
 
 // The bar of the window takes the colours of the background. Keep in sync with shared/themes.mjs.
-const THEME_BARS = { grey: ['#161618', '#9A9AA3'], oled: ['#000000', '#8A8A8F'], light: ['#EEF0F3', '#5C6370'] };
-const ACCENT_IDS = new Set(['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'yellow']);
+// "Auto" has the bar of Grey or Light, as Windows is dark or light.
+const THEME_BARS = {
+  grey: ['#161618', '#9A9AA3'], oled: ['#000000', '#8A8A8F'], ocean: ['#0A1628', '#7E93B0'],
+  pastel: ['#15161E', '#9CA0B5'], mono: ['#0D0D0F', '#8B8B93'], light: ['#EEF0F3', '#5C6370'],
+};
+const THEME_IDS = new Set(['auto', ...Object.keys(THEME_BARS)]);
+const ACCENT_IDS = new Set(['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'yellow', 'white']);
 // The themes of 1.13 and before became a background and a colour (OLD_THEMES in shared/themes.mjs).
 const OLD_THEMES = {
   periph: ['grey', 'cyan'], graphite: ['grey', 'blue'], midnight: ['grey', 'violet'],
   sakura: ['grey', 'pink'], forest: ['grey', 'green'],
 };
-const themeBar = () => THEME_BARS[settings?.data.theme] || THEME_BARS.grey;
+const themeBar = () => {
+  const theme = settings?.data.theme === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'grey' : 'light') : settings?.data.theme;
+  return THEME_BARS[theme] || THEME_BARS.grey;
+};
 
 /** Once, at start: a theme of an older version becomes its background and colour. */
 function migrateTheme() {
@@ -703,7 +711,7 @@ function registerIpc() {
   });
 
   handle('setTheme', (id) => {
-    if (!Object.hasOwn(THEME_BARS, id)) throw new Error(t('main.unknownTheme'));
+    if (!THEME_IDS.has(id)) throw new Error(t('main.unknownTheme'));
     settings.data.theme = id;
     settings.save();
     paintBars();
@@ -994,6 +1002,10 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     settings = new Store(path.join(data, 'settings.json'), {}, { backups: BACKUP_DAYS });
     i18n.setLanguage(settings.data.language); // English unless another language was chosen.
     migrateTheme();
+    // Windows switched between light and dark: the bars of "Auto" follow (the pages follow by themselves).
+    nativeTheme.on('updated', () => {
+      if (settings.data.theme === 'auto') paintBars();
+    });
     if (!Array.isArray(settings.data.folders)) settings.data.folders = defaultFolders(videos);
     // Made by the first export (exporter.js): until then the user may choose another one.
     settings.data.exportDir ||= path.join(videos, 'Exports');

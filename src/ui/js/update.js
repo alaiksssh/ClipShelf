@@ -7,7 +7,7 @@
 import { h, icon, button, call, toast } from './dom.js';
 import { t, language } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
-import { versionNotes } from '/shared/releaseNotes.mjs';
+import { versionNotes, longDate } from '/shared/releaseNotes.mjs';
 
 // While the user is busy elsewhere (a dialog, the clip alone over the screen), it waits that long
 // before trying again.
@@ -49,7 +49,10 @@ export function openUpdate(app) {
   if (!app.state.update) return;
   document.querySelector('dialog.update-dialog')?.close();
   const head = dialogHead({ title: '', symbol: 'refresh' });
-  const title = head.querySelector('h2');
+  const title = h('h2');
+  // The day the version came out, under the title; several versions each have theirs by their number.
+  const day = h('p', { class: 'news-date' });
+  head.querySelector('h2').replaceWith(h('div', { class: 'news-heading' }, title, day));
   const news = h('div');
   const progress = h('div', { class: 'update-progress' });
   const note = h('p', { class: 'update-later' });
@@ -80,9 +83,12 @@ export function openUpdate(app) {
     const releases = versionNotes(app.state.updateNotes, language);
     const list = (items) => h('ul', { class: 'news' }, ...items.map((text) => h('li', {}, icon('tick'), h('span', {}, text))));
     news.classList.toggle('update-versions', releases.length > 1);
+    day.textContent = releases.length === 1 ? longDate(releases[0].date, language) : '';
+    day.hidden = !day.textContent;
     news.replaceChildren(...(releases.length
-      ? releases.flatMap(({ version: number, items }) => [
-        releases.length > 1 && number && h('h3', { class: 'update-version' }, t('update.versionNotes', { version: number })),
+      ? releases.flatMap(({ version: number, date, items }) => [
+        releases.length > 1 && number && h('h3', { class: 'update-version' }, t('update.versionNotes', { version: number }),
+          date && h('span', { class: 'update-date' }, longDate(date, language))),
         list(items),
       ]).filter(Boolean)
       : [h('p', {}, t('update.noNotes'))]));

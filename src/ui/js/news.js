@@ -3,11 +3,16 @@
 // illustration (`hero`), drawn in HTML and CSS, so nothing has to be downloaded or packed as a picture.
 // A version without news shows nothing after an update, and is marked as seen.
 import { h, icon, button, call } from './dom.js';
-import { t } from './i18n.js';
+import { t, language } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
+import { longDate } from '/shared/releaseNotes.mjs';
 
 const NEWS = {
-  '1.15.4': [{ key: 'news.fewerButtons', symbol: 'cornersOut' }],
+  '1.15.4': [
+    { key: 'news.moreThemes', symbol: 'image' },
+    { key: 'news.dated', symbol: 'calendar' },
+    { key: 'news.fewerButtons', symbol: 'cornersOut' },
+  ],
   '1.15.3': [{ key: 'news.roundKills', symbol: 'crosshair' }],
   '1.15.2': [
     { key: 'news.openFolder', symbol: 'folder' },
@@ -107,6 +112,16 @@ const NEWS = {
   ],
 };
 
+// The day each version came out, shown under its title. publish.cjs writes the same day in the notes
+// of the release, for the update window: add the new version here when it is built.
+const DATES = {
+  '1.15.4': '2026-12-06', '1.15.3': '2026-12-06', '1.15.2': '2026-12-04', '1.15.1': '2026-11-29', '1.15.0': '2026-11-29',
+  '1.14.0': '2026-11-29', '1.13.7': '2026-11-29', '1.13.6': '2026-11-27', '1.13.5': '2026-11-27', '1.13.4': '2026-11-27',
+  '1.13.3': '2026-11-26', '1.13.2': '2026-11-26', '1.13.1': '2026-11-24', '1.13.0': '2026-11-24', '1.12.0': '2026-11-24',
+  '1.11.0': '2026-11-24', '1.10.0': '2026-11-24', '1.9.0': '2026-11-24', '1.8.1': '2026-11-24', '1.8.0': '2026-11-23',
+  '1.7.4': '2026-11-23', '1.7.3': '2026-11-23', '1.7.0': '2026-11-23', '1.6.0': '2026-11-23', '1.5.0': '2026-11-23',
+};
+
 const versionParts = (version) => version.split('.').map(Number);
 const newestFirst = (a, b) => {
   const [x, y] = [versionParts(a), versionParts(b)];
@@ -149,12 +164,13 @@ export function openNews(version, { afterUpdate = true } = {}) {
     index = 0;
   }
   const title = h('h2');
+  const date = h('p', { class: 'news-date' });
   const page = h('div', { class: 'news-page' });
   const older = button({ icon: 'back', title: t('news.older'), class: 'ghost', onClick: () => show(index + 1) });
   const newer = button({ icon: 'next', title: t('news.newer'), class: 'ghost', onClick: () => show(index - 1) });
   const where = h('span', { class: 'news-where' });
   const head = dialogHead({ title: '', symbol: 'tick' });
-  head.querySelector('h2').replaceWith(title);
+  head.querySelector('h2').replaceWith(h('div', { class: 'news-heading' }, title, date));
   head.append(h('div', { class: 'news-nav' }, older, where, newer));
 
   function show(next) {
@@ -162,6 +178,8 @@ export function openNews(version, { afterUpdate = true } = {}) {
     index = next;
     const shown = VERSIONS[index];
     title.textContent = t('news.title', { version: shown });
+    date.textContent = longDate(DATES[shown], language);
+    date.hidden = !date.textContent;
     const hero = !Array.isArray(NEWS[shown]) && HEROES[NEWS[shown].hero];
     page.replaceChildren(...[
       hero && hero(),

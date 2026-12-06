@@ -1,5 +1,6 @@
 import { h, button, icon, call, remember, store, toast } from './dom.js';
-import { THEME_BASES, THEME_ACCENTS } from './themes.js';
+import { THEME_BASES, THEME_ACCENTS, previewOf } from './themes.js';
+import { BASES, accentOn } from '/shared/themes.mjs';
 import { dropdown } from './menu.js';
 import { gameBadge } from './gameBadge.js';
 import * as format from './format.js';
@@ -183,10 +184,18 @@ export function openSettings(app) {
   const accents = h('div', { class: 'accents', role: 'radiogroup', 'aria-label': t('settings.accent') });
   const renderThemes = () => {
     const accent = THEME_ACCENTS.find((item) => item.id === app.state.accent) || THEME_ACCENTS[0];
+    // A small window drawn in the colours of a background, with the main colour as its bar.
+    const preview = (id) => {
+      const { bg, surface, text } = BASES[id].colors;
+      return h('span', { class: 'theme-preview', style: { '--a': bg, '--b': surface, '--c': accentOn(id, accent.id), '--d': text } },
+        h('i'), h('i'), h('i'));
+    };
     themes.replaceChildren(...THEME_BASES.map((theme) => {
       const on = (app.state.theme || 'grey') === theme.id;
-      const { bg, surface, text } = theme.colors;
-      const tone = theme.id === 'light' ? accent.light : accent.dark;
+      // "Auto" shows both backgrounds it switches between, dark on the left.
+      const look = theme.auto
+        ? h('span', { class: 'theme-split' }, preview(BASES[theme.id].auto.dark), preview(BASES[theme.id].auto.light))
+        : preview(theme.id);
       return h('button', {
         class: `theme ${on ? 'active' : ''}`,
         role: 'radio',
@@ -195,8 +204,7 @@ export function openSettings(app) {
         title: theme.name,
         onClick: () => call('setTheme', theme.id),
       },
-      h('span', { class: 'theme-preview', style: { '--a': bg, '--b': surface, '--c': tone, '--d': text } },
-        h('i'), h('i'), h('i')),
+      look,
       h('span', {}, theme.name));
     }));
     accents.replaceChildren(...THEME_ACCENTS.map((item) => {
@@ -208,7 +216,7 @@ export function openSettings(app) {
         'aria-label': item.name,
         'data-accent': item.id,
         title: item.name,
-        style: { '--swatch': (app.state.theme === 'light' ? item.light : item.dark) },
+        style: { '--swatch': previewOf(app.state.theme || 'grey', item.id).accent },
         onClick: () => call('setAccent', item.id),
       });
     }));

@@ -49,14 +49,31 @@ function itemsOf(text, language) {
 }
 
 /**
- * The news of every version since the one running, the newest first: [{ version, items }]. `notes`
- * is what electron-updater gives: a string for one release (its version is then null), or with
- * fullChangelog a list of { version, note }. Versions with nothing readable are left out.
+ * The day a release came out, as YYYY-MM-DD, from the line "Date: 2026-12-06" that publish.cjs
+ * writes in its notes; null for notes without one.
+ */
+export function dateOf(text) {
+  // Tags become spaces here, so the line stays a word of its own after the paragraph before it.
+  return /\bDate\s*:\s*(\d{4}-\d{2}-\d{2})\b/.exec(plain(String(text || '').replace(/<[^>]*>/g, ' ')))?.[1] ?? null;
+}
+
+/** A YYYY-MM-DD day written out in `language` ("6 décembre 2026", "December 6, 2026"); '' if unreadable. */
+export function longDate(day, language) {
+  // Noon, so the day stays the same in every time zone.
+  const date = new Date(`${day}T12:00:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day)) || Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+}
+
+/**
+ * The news of every version since the one running, the newest first: [{ version, date, items }].
+ * `notes` is what electron-updater gives: a string for one release (its version is then null), or
+ * with fullChangelog a list of { version, note }. Versions with nothing readable are left out.
  */
 export function versionNotes(notes, language) {
   const list = Array.isArray(notes) ? notes : [{ version: null, note: notes }];
   return list
-    .map((release) => ({ version: release?.version ?? null, items: itemsOf(release?.note, language) }))
+    .map((release) => ({ version: release?.version ?? null, date: dateOf(release?.note), items: itemsOf(release?.note, language) }))
     .filter((release) => release.items.length);
 }
 
