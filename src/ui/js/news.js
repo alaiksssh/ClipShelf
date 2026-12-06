@@ -7,6 +7,7 @@ import { t } from './i18n.js';
 import { openDialog, dialogHead } from './dialogs.js';
 
 const NEWS = {
+  '1.15.4': [{ key: 'news.fewerButtons', symbol: 'cornersOut' }],
   '1.15.3': [{ key: 'news.roundKills', symbol: 'crosshair' }],
   '1.15.2': [
     { key: 'news.openFolder', symbol: 'folder' },

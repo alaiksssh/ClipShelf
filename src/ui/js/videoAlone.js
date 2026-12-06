@@ -71,8 +71,7 @@ export class VideoAlone {
         button({ icon: 'toEnd', title: t('tool.toEnd'), class: 'ghost', onClick: () => player.seek(player.length) })),
       this.time,
       seek,
-      this.sound,
-      button({ icon: 'cornersIn', title: t('editor.videoLeave'), class: 'ghost', onClick: () => editor.setVideoOnly(false) }));
+      this.sound);
 
     this.details = h('aside', { class: 'video-details info-panel', ...own });
     this.sideTab = h('button', {
