@@ -17,7 +17,7 @@ export class Moments {
 
   placed() {
     const { clip, edit } = this.editor;
-    return placeMoments(clip.moments, edit.pieces);
+    return placeMoments(clip.moments, edit.pieces, clip.rounds);
   }
 
   selected() {

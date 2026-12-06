@@ -55,6 +55,16 @@ test('kills keep their number when the first is cut away', () => {
   assert.equal(labelOf(placeMoments([MOMENTS[0], { ...MOMENTS[1], name: '' }], P.rippleDelete(pieces, [0, 20]))[0], french), 'Kill 2');
 });
 
+test('kills count again from 1 in each round', () => {
+  const { pieces } = createEdit({ duration: 60, audio: [] });
+  const moments = [3, 5, 8, 21, 40, 44].map((time, i) => ({ id: i + 1, kind: 'kill', time, name: '' }));
+  moments.push({ id: 7, kind: 'death', time: 25, name: '' });
+  const labels = (rounds) => placeMoments(moments, pieces, rounds).map((item) => labelOf(item, french));
+  assert.deepEqual(labels([20, 38]), ['Kill 1', 'Kill 2', 'Kill 3', 'Kill 1', 'Mort 1', 'Kill 1', 'Kill 2']);
+  // A mode without rounds, as Deathmatch, counts over the whole clip.
+  assert.deepEqual(labels(null), ['Kill 1', 'Kill 2', 'Kill 3', 'Kill 4', 'Mort 1', 'Kill 5', 'Kill 6']);
+});
+
 test('saving a montage carries its moments and their names', () => {
   const { pieces } = createEdit({ duration: 60, audio: [] });
   assert.deepEqual(carryMoments(MOMENTS, P.rippleDelete(pieces, [0, 20])), [

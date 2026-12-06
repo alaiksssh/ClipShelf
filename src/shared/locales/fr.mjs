@@ -673,6 +673,7 @@ export default {
   "news.queue": "Exporte plusieurs clips d’un coup : sélectionne-les, clic droit, « Exporter les clips… ». Chacun donne son montage entier, ou un extrait autour de chaque marque, kill ou mort.",
   "news.rangeVolume": "Volume d’un passage : trace-le avec R sur une piste, puis règle son volume.",
   "news.repair": "Clips endommagés : « Vérifier la lecture » dans le menu d’un clip lit chaque image. Un clip abîmé l’indique sur sa carte, et « Réparer » garde sa partie lisible.",
+  "news.roundKills": "Les kills et les morts sont renumérotés à partir de 1 à chaque round, comme les joueurs les comptent : R1 Kill 1 2 3, R2 Kill 1.",
   "news.speakerMute": "Clique sur le haut-parleur pour couper le son d’un clip pendant que tu le regardes, dans l’éditeur et dans le clip seul (Ctrl+M). La coupure reste d’un clip à l’autre et ne change jamais le montage ni l’export.",
   "news.stats": "Statistiques (bouton graphique en haut) : temps enregistré, taille, kills et morts par jeu, et clips par mois.",
   "news.status": "Barre d’état : la tâche en cours, l’analyse des kills, les clips choisis et l’espace libre.",

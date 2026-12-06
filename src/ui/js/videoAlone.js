@@ -137,7 +137,7 @@ export class VideoAlone {
   paintMoments() {
     if (!this.on) return;
     const { clip, edit, player } = this.editor;
-    const placed = placeMoments(clip.moments, edit.pieces);
+    const placed = placeMoments(clip.moments, edit.pieces, clip.rounds);
     const { length } = player;
     const shown = JSON.stringify([length, placed.map(({ id, at, moment, number }) => [id, at, moment.kind, moment.name, moment.color, number])]);
     if (shown === this.shownMoments) return;

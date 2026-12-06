@@ -27,7 +27,7 @@ export class MomentLane {
   update() {
     const { editor } = this;
     const { moments, rounds } = editor.clip;
-    const placed = placeMoments(moments, editor.edit.pieces);
+    const placed = placeMoments(moments, editor.edit.pieces, rounds);
     this.placed = placed;
     this.rounds = placeRounds(rounds, editor.edit.pieces);
     this.row.hidden = !moments.length && !this.rounds.length;

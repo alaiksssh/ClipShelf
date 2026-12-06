@@ -18,12 +18,17 @@ export function colorOf(moment) {
   return KINDS[moment.kind].color;
 }
 
-/** [{ id, moment, number, at }] in the order of the montage. `number` counts within a kind, in the file. */
-export function placeMoments(moments, pieces) {
+/**
+ * [{ id, moment, number, at }] in the order of the montage. `number` counts within a kind, in the file.
+ * With `rounds`, it starts again at 1 in each round, as players count kills: the user asked for
+ * "R1: Kill 1 2 3, R2: Kill 1".
+ */
+export function placeMoments(moments, pieces, rounds = null) {
   const numbers = new Map();
   const numbered = [...moments].sort((a, b) => a.time - b.time).map((moment) => {
-    numbers.set(moment.kind, (numbers.get(moment.kind) || 0) + 1);
-    return { moment, number: numbers.get(moment.kind) };
+    const key = `${roundOf(moment.time, rounds) ?? 0}:${moment.kind}`;
+    numbers.set(key, (numbers.get(key) || 0) + 1);
+    return { moment, number: numbers.get(key) };
   });
   const placed = [];
   for (const piece of pieces) {

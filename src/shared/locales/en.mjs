@@ -673,6 +673,7 @@ export default {
   "news.queue": "Export several clips at once: select them, right click, “Export the clips…”. Each gives its whole montage, or an extract around each mark, kill or death.",
   "news.rangeVolume": "Volume of a passage: draw it with R on a track, then set its volume.",
   "news.repair": "Damaged clips: “Check playback” in the menu of a clip reads every picture. A damaged clip says so on its card, and “Repair” keeps its readable part.",
+  "news.roundKills": "Kills and deaths are numbered again from 1 in each round, as players count them: R1 Kill 1 2 3, R2 Kill 1.",
   "news.speakerMute": "Click the speaker to mute a clip while you watch it, in the editor and in the clip alone (Ctrl+M). The mute stays from one clip to the next and never changes the montage or the export.",
   "news.stats": "Statistics (chart button at the top): time recorded, size, kills and deaths per game, and clips per month.",
   "news.status": "Status bar: the job running, the kills being read, the selected clips and the free space.",
