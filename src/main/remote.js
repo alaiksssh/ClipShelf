@@ -58,8 +58,8 @@ class Remote {
    * rename, trash, the categories and tags, phoneCopy and cancelCopy. `onChange` tells the PC that
    * this access changed (linked to HubStation or not).
    */
-  constructor({ settings, library, derived, icons, state, actions, language, t, version = '', onChange = () => {}, links = linksDir(), port = DEFAULT_PORT }) {
-    Object.assign(this, { settings, library, derived, icons, state, actions, language, t, version, onChange, links });
+  constructor({ settings, library, derived, icons, state, actions, language, t, version = '', onChange = () => {}, links = linksDir(), port = DEFAULT_PORT, background = () => false }) {
+    Object.assign(this, { settings, library, derived, icons, state, actions, language, t, version, onChange, links, background });
     this.wantedPort = port;
     this.server = null;
     this.port = 0;
@@ -71,6 +71,15 @@ class Remote {
     this.changeTimer = null;
     this.ping = null;
     this.linkTimer = null;
+    // What the phone pages do, for a ClipShelf started by HubStation without a window (--hub-serve): it
+    // quits once no request is open (a stream of changes, a video being sent) and none came for a while.
+    this.open = 0;
+    this.lastAsk = Date.now();
+  }
+
+  /** How long no phone page has asked anything; 0 while a request or a stream is open. */
+  idleFor() {
+    return this.open > 0 ? 0 : Date.now() - this.lastAsk;
   }
 
   get linkFile() {
@@ -102,7 +111,11 @@ class Remote {
       this.linked = false;
       return;
     }
-    const data = JSON.stringify({ id: LINK_ID, name: 'ClipShelf', version: this.version, port: this.port, key: this.key, pid: process.pid, exe: process.execPath });
+    const data = JSON.stringify({
+      id: LINK_ID, name: 'ClipShelf', version: this.version, port: this.port, key: this.key, pid: process.pid, exe: process.execPath,
+      // Started by HubStation for a phone, without a window: HubStation shows it as in the background.
+      background: Boolean(this.background()),
+    });
     try {
       let current = '';
       try {
@@ -139,6 +152,12 @@ class Remote {
   async start() {
     if (this.server) return;
     const server = http.createServer((req, res) => {
+      this.open += 1;
+      this.lastAsk = Date.now();
+      res.once('close', () => {
+        this.open -= 1;
+        this.lastAsk = Date.now();
+      });
       this.handle(req, res).catch((error) => {
         console.error('Remote request failed:', error.message);
         if (!res.headersSent) this.json(res, 500, { error: error.message });
@@ -241,6 +260,8 @@ class Remote {
       games: state.games.map((game) => game.name),
       logos: state.logos,
       clips: state.clips.map(pick),
+      // "Ordre perso" of the PC, by content key (ClipShelf has no PIN: every clip is the phone's).
+      fileOrder: state.fileOrder || {},
     };
   }
 

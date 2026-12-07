@@ -171,6 +171,13 @@ async function turnSorting(app, folder, box) {
 
 export function openSettings(app) {
   const folders = h('div');
+  // The padlock of the order of the folders, next to their title; render() sets its look.
+  const orderLock = button({
+    icon: 'lockOpen',
+    title: t('settings.lockOrder'),
+    class: 'ghost lock-order',
+    onClick: () => call('lockFolderOrder', !app.state.foldersLocked),
+  });
   const folderNote = h('p', { class: 'folder-note', hidden: true });
   const exportPath = h('span');
   const detection = h('input', {
@@ -234,7 +241,21 @@ export function openSettings(app) {
   const render = () => {
     renderThemes();
     renderRemote();
-    folders.replaceChildren(...app.state.folders.map((folder) => {
+    // The order of the folders is the user's: up and down, unless its padlock is closed.
+    const locked = Boolean(app.state.foldersLocked);
+    const paths = app.state.folders.map((folder) => folder.path);
+    const shift = (at, step) => {
+      const order = [...paths];
+      [order[at], order[at + step]] = [order[at + step], order[at]];
+      call('orderFolders', order);
+    };
+    orderLock.hidden = paths.length < 2;
+    orderLock.classList.toggle('on', locked);
+    orderLock.setAttribute('aria-pressed', String(locked));
+    orderLock.replaceChildren(icon(locked ? 'lock' : 'lockOpen'));
+    orderLock.dataset.tip = t(locked ? 'settings.unlockOrder' : 'settings.lockOrder');
+    orderLock.setAttribute('aria-label', orderLock.dataset.tip);
+    folders.replaceChildren(...app.state.folders.map((folder, at) => {
       const box = h('input', {
         type: 'checkbox',
         checked: Boolean(folder.sorted),
@@ -249,6 +270,20 @@ export function openSettings(app) {
       h('span', {}, folder.online ? folder.path : t('settings.offline', { path: folder.path })),
       h('label', { class: 'switch folder-sort', title: t('settings.sortTitle') },
         h('small', {}, t('sort.title')), box),
+      !locked && paths.length > 1 && button({
+        icon: 'caretUp',
+        title: t('settings.moveUp'),
+        class: 'ghost folder-up',
+        disabled: at === 0,
+        onClick: () => shift(at, -1),
+      }),
+      !locked && paths.length > 1 && button({
+        icon: 'caretDown',
+        title: t('settings.moveDown'),
+        class: 'ghost folder-down',
+        disabled: at === paths.length - 1,
+        onClick: () => shift(at, 1),
+      }),
       button({
         icon: 'close',
         title: t('settings.removeFolder'),
@@ -282,7 +317,7 @@ export function openSettings(app) {
       // The main process opens the window again in that language.
       onChange: (id) => call('setLanguage', id),
     }),
-    h('h3', {}, t('settings.folders')),
+    h('h3', { class: 'with-action' }, t('settings.folders'), orderLock),
     folders,
     button({
       icon: 'plus',

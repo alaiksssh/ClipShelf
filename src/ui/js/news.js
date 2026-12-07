@@ -8,6 +8,11 @@ import { openDialog, dialogHead } from './dialogs.js';
 import { longDate } from '/shared/releaseNotes.mjs';
 
 const NEWS = {
+  '1.17.0': [
+    { key: 'news.customOrder', symbol: 'sort' },
+    { key: 'news.folderOrder', symbol: 'folder' },
+    { key: 'news.hubServe', symbol: 'phone' },
+  ],
   '1.16.1': [
     { key: 'news.phoneLikeApp', symbol: 'phone' },
     { key: 'news.phonePlayer', symbol: 'play' },
@@ -132,7 +137,7 @@ const NEWS = {
 // The day each version came out, shown under its title. publish.cjs writes the same day in the notes
 // of the release, for the update window: add the new version here when it is built.
 const DATES = {
-  '1.16.1': '2026-12-07', '1.16.0': '2026-12-07', '1.15.6': '2026-12-07', '1.15.5': '2026-12-07', '1.15.4': '2026-12-06', '1.15.3': '2026-12-06', '1.15.2': '2026-12-04', '1.15.1': '2026-11-29', '1.15.0': '2026-11-29',
+  '1.17.0': '2026-12-07', '1.16.1': '2026-12-07', '1.16.0': '2026-12-07', '1.15.6': '2026-12-07', '1.15.5': '2026-12-07', '1.15.4': '2026-12-06', '1.15.3': '2026-12-06', '1.15.2': '2026-12-04', '1.15.1': '2026-11-29', '1.15.0': '2026-11-29',
   '1.14.0': '2026-11-29', '1.13.7': '2026-11-29', '1.13.6': '2026-11-27', '1.13.5': '2026-11-27', '1.13.4': '2026-11-27',
   '1.13.3': '2026-11-26', '1.13.2': '2026-11-26', '1.13.1': '2026-11-24', '1.13.0': '2026-11-24', '1.12.0': '2026-11-24',
   '1.11.0': '2026-11-24', '1.10.0': '2026-11-24', '1.9.0': '2026-11-24', '1.8.1': '2026-11-24', '1.8.0': '2026-11-23',

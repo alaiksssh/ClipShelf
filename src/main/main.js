@@ -50,6 +50,11 @@ const TRASH_RETRIES = 12;
 const TRASH_RETRY_DELAY = 500;
 const ICON = path.join(__dirname, '../ui/icon.png');
 const BACKUP_DAYS = 14;
+// Started by HubStation for a phone page while ClipShelf was closed: no window and no update, and it
+// quits once no phone has asked anything for HUB_IDLE. Started on the PC meanwhile, it opens its window
+// and stays like any ClipShelf.
+const HUB_SERVE = process.argv.includes('--hub-serve');
+const HUB_IDLE = Number(process.env.CLIPSHELF_HUB_IDLE) || 5 * 60e3;
 
 let win;
 let log;
@@ -72,6 +77,8 @@ let programs;
 let welcome;
 let music;
 let updater;
+let ready = false; // Everything is set up: the window may open.
+let windowWanted = false; // ClipShelf was started on the PC while a background one was setting up.
 let remote; // Access from a phone, through HubStation (remote.js).
 const copying = new Map(); // Id of a clip -> the AbortController of its copy for the phone.
 let freeDisks = []; // For the status bar: refreshFreeSpace().
@@ -164,6 +171,8 @@ function state() {
     }),
     duplicates: found,
     folders: settings.data.folders.map((dir) => ({ path: dir, online: fs.existsSync(dir), sorted: gameFolders.isOn(dir) })),
+    foldersLocked: Boolean(settings.data.foldersLocked),
+    fileOrder: settings.data.fileOrder || {},
     games: userGames.list().map(({ name, source }) => ({ name, source })),
     exportDir: settings.data.exportDir,
     exportPresets: settings.data.exportPresets || [],
@@ -857,6 +866,35 @@ function registerIpc() {
     rescanFolders();
   });
 
+  // The added folders are listed in the order the user gives them (up and down in Settings). Once the
+  // order is locked, nothing changes it by mistake.
+  handle('orderFolders', (order) => {
+    if (settings.data.foldersLocked) throw new Error(t('settings.orderLocked'));
+    const known = settings.data.folders;
+    const first = (Array.isArray(order) ? order : []).filter((dir, i, all) => known.includes(dir) && all.indexOf(dir) === i);
+    settings.data.folders = [...first, ...known.filter((dir) => !first.includes(dir))];
+    settings.save();
+    publish();
+  });
+  // "Ordre perso": the order of the clips of a page (shared/order.mjs names it), by content key, so a
+  // clip moved by "Un dossier par jeu" keeps its place. Clips the page did not show keep theirs, after.
+  // The padlock of the folders locks it too.
+  handle('orderFiles', (page, keys) => {
+    if (settings.data.foldersLocked) throw new Error(t('settings.orderLocked'));
+    if (typeof page !== 'string' || !page || page.length > 1024 || !Array.isArray(keys)) throw new Error(t('clip.notFound'));
+    const given = new Set(keys.filter((key) => typeof key === 'string' && key.length < 200));
+    const order = { ...(settings.data.fileOrder || {}) };
+    order[page] = [...given, ...(order[page] || []).filter((key) => !given.has(key))];
+    settings.data.fileOrder = order;
+    settings.save();
+    publish();
+  });
+  handle('lockFolderOrder', (on) => {
+    settings.data.foldersLocked = Boolean(on);
+    settings.save();
+    publish();
+  });
+
   handle('setExportDir', async () => {
     const dir = await pickFolder(t('settings.exportDir'));
     if (!dir) return;
@@ -997,6 +1035,31 @@ function createWindow() {
   win.loadURL(pageUrl('index.html'));
 }
 
+/** The window, and what only runs with it: updates. HubStation shows the tool as in the background no more. */
+function openWindow() {
+  if (win && !win.isDestroyed()) return;
+  createWindow();
+  if (!updater.started) {
+    updater.started = true;
+    updater.start();
+  }
+  remote.writeLink();
+}
+
+/** A ClipShelf without a window quits once the phones left it. */
+function quitWhenIdle() {
+  const timer = setInterval(() => {
+    if (win && !win.isDestroyed()) {
+      clearInterval(timer);
+      return;
+    }
+    if (remote.idleFor() < HUB_IDLE) return;
+    log.write('INFO', `No phone for ${Math.round(HUB_IDLE / 1000)} s: the background ClipShelf quits`);
+    clearInterval(timer);
+    app.quit();
+  }, Math.min(30e3, HUB_IDLE / 4));
+}
+
 // While the installer of an update runs, this would be the old version, locking the files it
 // replaces before being closed by it: the app does not open at all, unless the installer opens it.
 if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged, argv: process.argv })) {
@@ -1016,7 +1079,12 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
   });
 
   app.on('second-instance', () => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed()) {
+      // Started in the background for a phone, and now on the PC: it becomes the usual ClipShelf.
+      if (ready) openWindow();
+      else windowWanted = true;
+      return;
+    }
     if (win.isMinimized()) win.restore();
     win.focus();
   });
@@ -1135,6 +1203,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       state,
       language: () => i18n.language(),
       t,
+      background: () => !win || win.isDestroyed(),
       onChange: () => send('changed', state()),
       actions: {
         update: (ids, patch) => library.update(ids, patch),
@@ -1151,7 +1220,6 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       },
     });
     registerIpc();
-    createWindow();
     updater = new Updater({
       app,
       onChange: () => publish(),
@@ -1159,7 +1227,13 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       onProgress: (share) => send('updateProgress', share),
       busy: () => Boolean(exportJob),
     });
-    updater.start();
+    ready = true;
+    if (HUB_SERVE && !windowWanted) {
+      log.write('INFO', 'Started by HubStation for a phone: no window');
+      quitWhenIdle();
+    } else {
+      openWindow();
+    }
     remote.start().then(publish, (error) => console.error('Phone access failed:', error.message));
     library.start().catch((error) => console.error('Initial scan failed:', error));
     // The first export would otherwise wait for the test of the AMD encoder.

@@ -15,6 +15,7 @@ import {
 import { searcher } from '../../shared/search.mjs';
 import { countMoments, multiKill } from '../../shared/moments.mjs';
 import { categoryLook, tagColor } from '../../shared/looks.mjs';
+import { orderKey, byOrder } from '../../shared/order.mjs';
 import { gamesOf, logoOf } from './games.js';
 import { createOrganizer } from './organize.js';
 import { Viewer } from './viewer.js';
@@ -38,6 +39,8 @@ const SORTS = {
   largest: ['sort.largest', (a, b) => b.size - a.size],
   kills: ['sort.kills', (a, b) => counted(b).best - counted(a).best || counted(b).kill - counted(a).kill || b.date - a.date],
   name: ['sort.name', byName],
+  // The order dragged on the PC (listed() applies it); clips not placed yet follow, newest first.
+  manual: ['sort.manual', (a, b) => b.date - a.date],
 };
 
 const remember = (name, fallback) => {
@@ -170,7 +173,21 @@ const inGame = (clips) => clips.filter((clip) => !app.game || clip.game === app.
 
 function listed() {
   const test = searcher(app.query);
-  return inGame(clipsOf(app.view)).filter(test).sort(SORTS[app.sort][1]);
+  return inGame(clipsOf(app.view)).filter(test).sort(sortOf());
+}
+
+/** How the clips are sorted; "Ordre perso" is the PC's for the same page (shared/order.mjs). */
+function sortOf() {
+  const [, by] = SORTS[app.sort];
+  if (app.sort !== 'manual') return by;
+  const { type, name } = app.view;
+  const page = orderKey({
+    view: type === 'favorites' || type === 'new' ? type : 'all',
+    games: app.game ? [app.game] : [],
+    categories: type === 'category' ? [name] : [],
+    tags: type === 'tag' ? [name] : [],
+  });
+  return byOrder(app.raw.fileOrder?.[page], by);
 }
 
 function titleOf(view) {

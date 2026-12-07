@@ -440,6 +440,12 @@ progress::-webkit-progress-value { background: var(--accent); }
 
 .folder-row span { flex: 1; overflow-wrap: anywhere; }
 .folder-row.offline span { color: var(--low); }
+/* The padlock of the order of the folders, at the end of their title; lit while the order is locked. */
+h3.with-action { display: flex; align-items: center; justify-content: space-between; }
+h3.with-action .lock-order { width: 28px; height: 26px; }
+.lock-order.on { color: var(--accent); }
+.view-head .btn.ghost.order-lock.on { color: var(--accent); }
+.folder-row .folder-up, .folder-row .folder-down { flex: none; }
 
 .keys {
   display: grid;

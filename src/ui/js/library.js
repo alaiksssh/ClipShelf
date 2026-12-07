@@ -15,6 +15,7 @@ import { actionOf, hintOf } from './keys.js';
 import { compressible } from '/shared/storage.mjs';
 import { categoryColor, categoryIcon, tagColor, openLook, pickCategory } from './categories.js';
 import { moveBefore } from '/shared/looks.mjs';
+import { orderKey, byOrder, placeBefore } from '/shared/order.mjs';
 import { startDrag } from './dragDrop.js';
 import { toast } from './dom.js';
 import { t, language } from './i18n.js';
@@ -46,6 +47,8 @@ const SORTS = {
   largest: [t('sort.largest'), (a, b) => b.size - a.size],
   kills: [t('sort.kills'), (a, b) => counted(b).best - counted(a).best || counted(b).kill - counted(a).kill || b.date - a.date],
   name: [t('sort.name'), (a, b) => format.title(a).localeCompare(format.title(b), language, { numeric: true })],
+  // The order the user dragged (sortOf applies it); clips not placed yet follow, newest first.
+  manual: [t('sort.manual'), (a, b) => b.date - a.date],
 };
 
 const MOMENT_FILTERS = {
@@ -146,6 +149,14 @@ export class Library {
       },
     });
 
+    // In "Ordre perso", the padlock of the order beside the sort (the same as the folders' in Settings).
+    this.orderLock = button({
+      icon: 'lockOpen',
+      class: 'ghost order-lock',
+      hidden: true,
+      onClick: () => call('lockFolderOrder', !this.app.state.foldersLocked),
+    });
+
     const cardSize = remember('cardSize', 250);
     const size = slider({
       class: 'size',
@@ -238,6 +249,7 @@ export class Library {
           this.momentFilter,
           button({ icon: 'shuffle', title: t('lib.randomClip'), class: 'ghost random', onClick: () => this.watchRandom() }),
           sort,
+          this.orderLock,
           size,
           h('div', { class: 'segmented' }, this.layoutButtons.grid, this.layoutButtons.list),
           this.infoButton),
@@ -309,7 +321,41 @@ export class Library {
       if (categories.length && !categories.includes(clip.category)) return false;
       if (tags.length && !tags.some((tag) => clip.tags.includes(tag))) return false;
       return wanted(counted(clip)) && found(clip);
-    }).sort(SORTS[this.sort][1]);
+    }).sort(this.sortOf());
+  }
+
+  /** How the clips are sorted; "Ordre perso" puts first, in their order, the clips the user placed. */
+  sortOf() {
+    const [, by] = SORTS[this.sort];
+    return this.sort === 'manual' ? byOrder(this.app.state.fileOrder?.[orderKey(this.filter)], by) : by;
+  }
+
+  /** Whether clips dragged onto clips take their place: "Ordre perso", order not locked. */
+  get ordering() {
+    return this.sort === 'manual' && !this.app.state.foldersLocked;
+  }
+
+  /** The dragged clips go just before the clip they were dropped on, or just after it past its middle. */
+  placeClips(ids, target, up) {
+    const keyOf = (id) => this.app.clip(id)?.key;
+    const box = target.getBoundingClientRect();
+    // Cards flow along the line, rows of the list down the page.
+    const after = target.classList.contains('card') ? up.clientX > box.left + box.width / 2 : up.clientY > box.top + box.height / 2;
+    const shown = this.visible.map((clip) => clip.key).filter(Boolean);
+    const order = placeBefore(shown, ids.map(keyOf).filter(Boolean), keyOf(target.dataset.id), after);
+    if (order.some((key, i) => key !== shown[i])) call('orderFiles', orderKey(this.filter), order);
+  }
+
+  paintOrderLock() {
+    const locked = Boolean(this.app.state.foldersLocked);
+    const lock = this.orderLock;
+    lock.hidden = this.sort !== 'manual';
+    lock.classList.toggle('on', locked);
+    lock.replaceChildren(icon(locked ? 'lock' : 'lockOpen'));
+    const tip = locked ? t('settings.unlockOrder') : `${t('settings.lockOrder')}\n${t('lib.dragToOrder')}`;
+    lock.dataset.tip = tip;
+    lock.setAttribute('aria-label', tip);
+    lock.setAttribute('aria-pressed', String(locked));
   }
 
   /** A category is a folder: opening it shows all its clips, whatever game was chosen. */
@@ -794,6 +840,7 @@ export class Library {
 
   renderContent() {
     this.paintCounts();
+    this.paintOrderLock();
     const { view, games, categories, tags } = this.filter;
     const current = VIEWS.find((v) => v.id === view);
     const total = this.visible.reduce((sum, clip) => sum + clip.duration, 0);
@@ -967,8 +1014,9 @@ export class Library {
           payload: ids,
           label: ids.length > 1 ? t('lib.clipCount', { count: ids.length }) : format.title(clip),
           symbol: 'film',
-          accepts: CLIP_TARGETS,
-          onDrop: (dragged, target) => this.dropClips(dragged, target),
+          // In "Ordre perso", another clip is a place to put them too.
+          accepts: this.ordering ? `${CLIP_TARGETS}, .content .card[data-id], .content .list-row[data-id]` : CLIP_TARGETS,
+          onDrop: (dragged, target, up) => (target.dataset.id ? this.placeClips(dragged, target, up) : this.dropClips(dragged, target)),
           // Out of the window: a file drag, to drop the clips into Discord or the Explorer.
           onLeave: (dragged) => {
             this.stopPreview();
