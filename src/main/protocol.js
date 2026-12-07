@@ -101,4 +101,4 @@ function createHandler({ library, derived, icons, music }) {
   };
 }
 
-module.exports = { createHandler, parseRange };
+module.exports = { createHandler, parseRange, serveFile };

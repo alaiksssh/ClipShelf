@@ -2,6 +2,7 @@ import { call } from './dom.js';
 import { createActions } from './actions.js';
 import { Library } from './library.js';
 import { Editor } from './editor.js';
+import { Viewer, watchable } from './viewer.js';
 import { applyTheme } from './themes.js';
 import { openWelcome } from './welcome.js';
 import { installTooltips } from './tooltip.js';
@@ -25,10 +26,27 @@ const app = {
     return this.state.clips.find((clip) => clip.id === id);
   },
 
-  /** A clip opened from the library starts playing at once. */
-  openClip(id, order) {
+  /**
+   * A double-click shows the clip in the viewer, over the library, playing at once. `order` is the list
+   * its arrows go through; `shuffled` marks a random queue.
+   */
+  watchClip(id, order, options = {}) {
+    const clip = this.clip(id);
+    if (!watchable(clip)) return;
+    library.stopPreview();
+    viewer.open(clip, order, options);
+  },
+
+  /** Back from the viewer: the card of the clip seen last has the focus, unless the editor took over. */
+  closeViewer() {
+    if (!editor.clip) library.focusCard(viewer.lastId);
+  },
+
+  /** The editor takes the place of the library (Edit, E, the menu of a clip), playing at once. */
+  editClip(id, order = [id]) {
     const clip = this.clip(id);
     if (!clip || clip.busy || clip.broken) return;
+    if (viewer.on) viewer.close();
     library.hide();
     editor.open(clip, order, { play: true });
   },
@@ -44,9 +62,11 @@ app.actions = createActions(app);
 app.status = createStatus(app, document.querySelector('#status'));
 const library = new Library(document.querySelector('#library'), app);
 const editor = new Editor(document.querySelector('#editor'), app);
-// For the command palette, which reaches both.
+const viewer = new Viewer(document.querySelector('#viewer'), app);
+// For the command palette, which reaches them all.
 app.library = library;
 app.editor = editor;
+app.viewer = viewer;
 
 function receive(state) {
   if (state.theme !== app.state.theme || state.accent !== app.state.accent) applyTheme(state.theme, state.accent);
@@ -65,6 +85,11 @@ if (initial.ok && initial.value.welcome) openWelcome(app);
 else if (initial.ok && initial.value.news) openNews(initial.value.news);
 
 addEventListener('keydown', (event) => {
+  // The viewer covers the library: its keys go to it, except while a menu or a window is open over it.
+  if (viewer.on) {
+    if (!document.querySelector('dialog[open], .menu')) viewer.key(event);
+    return;
+  }
   // F11 shows the clip open in the editor alone over the screen, or leaves it. Only clips go full screen.
   if (event.key === 'F11' && !event.ctrlKey && !event.altKey && !event.shiftKey) {
     event.preventDefault();

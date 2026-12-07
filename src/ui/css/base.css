@@ -376,6 +376,9 @@ dialog.keys-dialog { width: min(620px, calc(100vw - 40px)); }
 /* Réglages: a line of text and a row of buttons under a heading. */
 .settings-text { margin: 0 0 8px; color: var(--dim); }
 .settings-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Access from a phone: green once HubStation reaches ClipShelf, red when the server could not start. */
+.remote-note.remote-linked { color: var(--ok); }
+.remote-note.remote-error { color: var(--low); }
 
 /* Export of several clips: what each one gives, then how. */
 .queue-around { margin: -2px 0 12px 34px; }

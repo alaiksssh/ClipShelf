@@ -11,6 +11,7 @@ const STEPS = ['language', 'clips', 'exports', 'ready'];
 const SHORTCUTS = [
   [t('welcome.inLibrary'), [
     [t('key.dblclick'), t('welcome.openClip')],
+    ['E', t('lib.edit')],
     ['Ctrl + K', t('palette.title')],
     ['Ctrl + F', t('lib.find')],
     ['F2', t('actions.nameTitle')],

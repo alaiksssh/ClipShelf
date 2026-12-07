@@ -29,6 +29,7 @@ const { windowState, placeWindow } = require('./windowState');
 const { Updater, startBlocked } = require('./updater');
 const { makeExport, mergeImport } = require('./dataTransfer');
 const { MusicFiles } = require('./musicFiles');
+const { Remote } = require('./remote');
 const i18n = require('./i18n');
 const { LANGUAGES } = require('../shared/i18n.mjs');
 
@@ -71,6 +72,8 @@ let programs;
 let welcome;
 let music;
 let updater;
+let remote; // Access from a phone, through HubStation (remote.js).
+const copying = new Map(); // Id of a clip -> the AbortController of its copy for the phone.
 let freeDisks = []; // For the status bar: refreshFreeSpace().
 let openId = null; // The clip open in the editor stays where it is.
 let closed = { id: null, until: 0 }; // And a little longer: pictures of it may still be on their way.
@@ -176,6 +179,7 @@ function state() {
     welcome: welcome.needed,
     news: settings.data.seenVersion === app.getVersion() ? null : app.getVersion(),
     disks: freeDisks,
+    remote: remote?.view() ?? null,
     update: updater?.status() || null, // A newer version, being downloaded or waiting to be installed.
     updateNotes: updater?.status() ? updater.notes : null,
   };
@@ -187,6 +191,7 @@ function detectionOn() {
 
 function publish() {
   send('changed', state());
+  remote?.changed();
 }
 
 const trusted = (event) => event.senderFrame?.url.startsWith('shelf://app/');
@@ -212,6 +217,49 @@ async function trashWhenFree(file) {
       if (attempt === TRASH_RETRIES || !fs.existsSync(file)) throw error;
       await new Promise((resolve) => setTimeout(resolve, TRASH_RETRY_DELAY));
     }
+  }
+}
+
+/** Clips to the Recycle Bin, from the window or a phone. Returns the names of those that stayed. */
+function trashClips(ids) {
+  return filesFree(async () => {
+    const failed = [];
+    for (const id of ids) {
+      const clip = library.get(id);
+      try {
+        if (clip.busy) throw new Error('Still recording');
+        await trashWhenFree(clip.path); // Recycle Bin, never a permanent delete.
+        library.forget(clip.id); // `id` may be the one it had before a move.
+        // Its kept versions follow it there.
+        for (const file of versions.unused(clip.key)) {
+          await trashWhenFree(file).catch((error) => console.error(`Cannot trash ${file}:`, error.message));
+        }
+      } catch {
+        failed.push(clip.name);
+      }
+    }
+    library.schedule(500);
+    return failed;
+  });
+}
+
+/**
+ * A copy of a clip that the phone can play (derived.js `phoneCopy`), one at a time per clip. A phone
+ * that leaves the clip cancels it.
+ */
+async function phoneCopy(id, mode, onProgress) {
+  const clip = library.get(id);
+  copying.get(id)?.abort();
+  const controller = new AbortController();
+  copying.set(id, controller);
+  try {
+    await derived.phoneCopy(clip, mode, { signal: controller.signal, onProgress });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(t('remote.canceled'));
+    console.error(`No copy of ${clip.name} for the phone:`, error.message);
+    throw new Error(t('remote.cannotCopy'));
+  } finally {
+    if (copying.get(id) === controller) copying.delete(id);
   }
 }
 
@@ -659,25 +707,7 @@ function registerIpc() {
     if (path.dirname(file) === settings.data.exportDir || inDiscord) shell.showItemInFolder(file);
   });
 
-  handle('trash', (ids) => filesFree(async () => {
-    const failed = [];
-    for (const id of ids) {
-      const clip = library.get(id);
-      try {
-        if (clip.busy) throw new Error('Still recording');
-        await trashWhenFree(clip.path); // Recycle Bin, never a permanent delete.
-        library.forget(clip.id); // `id` may be the one it had before a move.
-        // Its kept versions follow it there.
-        for (const file of versions.unused(clip.key)) {
-          await trashWhenFree(file).catch((error) => console.error(`Cannot trash ${file}:`, error.message));
-        }
-      } catch {
-        failed.push(clip.name);
-      }
-    }
-    library.schedule(500);
-    return failed;
-  }));
+  handle('trash', trashClips);
 
   handle('addCategory', (name) => organizer.addCategory(name));
   handle('renameCategory', (from, to) => organizer.renameCategory(from, to));
@@ -1087,6 +1117,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       scanned = true;
       const list = state();
       send('changed', list);
+      remote?.changed();
       icons.refresh([...list.clips.map((clip) => clip.game), ...list.games.map((game) => game.name)])
         .then((changed) => changed && publish())
         .catch((error) => console.error('Logos failed:', error.message));
@@ -1094,6 +1125,31 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     });
 
     protocol.handle('shelf', createHandler({ library, derived, icons, music }));
+    // A phone does what the window does, through the same functions; remote.js checks what it sends.
+    remote = new Remote({
+      settings,
+      version: app.getVersion(),
+      library,
+      derived,
+      icons,
+      state,
+      language: () => i18n.language(),
+      t,
+      onChange: () => send('changed', state()),
+      actions: {
+        update: (ids, patch) => library.update(ids, patch),
+        rename: (id, name) => filesFree(() => library.rename(id, name)),
+        trash: trashClips,
+        addCategory: (name) => organizer.addCategory(name),
+        renameCategory: (from, to) => organizer.renameCategory(from, to),
+        removeCategory: (name) => organizer.removeCategory(name),
+        addTag: (name) => organizer.addTag(name),
+        renameTag: (from, to) => organizer.renameTag(from, to),
+        removeTag: (name) => organizer.removeTag(name),
+        phoneCopy,
+        cancelCopy: (id) => copying.get(id)?.abort(),
+      },
+    });
     registerIpc();
     createWindow();
     updater = new Updater({
@@ -1104,6 +1160,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       busy: () => Boolean(exportJob),
     });
     updater.start();
+    remote.start().then(publish, (error) => console.error('Phone access failed:', error.message));
     library.start().catch((error) => console.error('Initial scan failed:', error));
     // The first export would otherwise wait for the test of the AMD encoder.
     setTimeout(() => hasAmf(), 5000);
@@ -1115,6 +1172,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     duplicates?.stop();
     library?.stop();
     gameFolders?.stop();
+    remote?.stop();
     killAll();
     for (const store of [settings, meta, index, duplicates?.store]) store?.flush();
     log.write('INFO', 'Quit');

@@ -72,7 +72,7 @@ function itemsOf(app) {
       keywords: [clip.name, clip.game, clip.category, ...clip.tags.map((tag) => `#${tag}`)].join(' '),
       weight: 2,
       needsQuery: true,
-      run: () => app.openClip(clip.id),
+      run: inLibrary(() => app.watchClip(clip.id, [clip.id])),
     })),
   ];
 }

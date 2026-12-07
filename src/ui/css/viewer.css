@@ -1,0 +1,332 @@
+/* A clip watched over the library (viewer.js), as in MediaDeck: no bar, no column, the controls hide
+   while it plays. Under menus (z-index 50), toasts and tooltips, which must show over it. */
+#viewer {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  background: #000;
+}
+
+body.viewing #status { display: none; }
+
+/* The size every clip opens in: a 16:9 frame in the middle of the window, the library dimmed around
+   it (a click there leaves). It takes about two thirds of the width, never less than its controls
+   need, and leaves the top of the window free for its title bar and buttons. */
+#viewer.windowed { background: #000000b8; backdrop-filter: blur(3px); }
+
+#viewer.windowed .viewer-stage {
+  inset: 60px 0 44px;
+  width: min(max(640px, 66vw), 1080px, calc(100vw - 56px), calc((100vh - 124px) * 16 / 9));
+  height: min(max(360px, 37.125vw), 607.5px, calc((100vw - 56px) * 9 / 16), calc(100vh - 124px));
+  margin: auto;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  box-shadow: 0 24px 80px #000000b3;
+}
+
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+
+.viewer-stage:not(.awake) { cursor: none; }
+
+/* The two pictures of the player (player.js): the one shown is visible. */
+.viewer-screen { position: absolute; inset: 0; }
+
+.viewer-screen video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  visibility: hidden;
+}
+
+.viewer-screen video.shown { visibility: visible; }
+
+/* Black or white over the picture, for fades. */
+.viewer-screen .veil {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewer-message {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000b3;
+  font-size: 15px;
+}
+
+/* What shows over the picture while the pointer moves: they fade together. */
+.viewer-top,
+.viewer-controls,
+.viewer-side {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms;
+}
+
+.viewer-stage.awake .viewer-top,
+.viewer-stage.awake .viewer-controls,
+.viewer-stage.awake .viewer-side {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.viewer-top {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 14px 40px 22px;
+  background: linear-gradient(#000000b3, transparent);
+}
+
+.viewer-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.viewer-title {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-position { flex: none; color: #ffffffa6; font-variant-numeric: tabular-nums; }
+.viewer-position.shuffled { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); }
+.viewer-position .icon { width: 14px; height: 14px; }
+.viewer-top .viewer-edit { margin: 0 6px; }
+
+.viewer-stage .btn.ghost { color: #fff; }
+.viewer-stage .btn.ghost:hover:not(:disabled) { background: #ffffff26; }
+.viewer-stage .btn.ghost.loved { color: var(--liked); }
+
+/* The clip before and after, at the sides. */
+.viewer-side {
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-top: -23px;
+  padding: 0;
+  border: 1px solid #ffffff2e;
+  border-radius: 50%;
+  background: #0d0f14a6;
+  color: #fff;
+  backdrop-filter: blur(10px);
+}
+
+.viewer-side:hover { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.viewer-side .icon { width: 18px; height: 18px; }
+.viewer-side.previous { left: 18px; }
+.viewer-side.next { right: 18px; }
+.viewer-stage.details-open .viewer-side.next { right: 340px; }
+
+.viewer-controls {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 14px;
+  padding: 44px 18px 12px;
+  background: linear-gradient(transparent, #000000c4);
+  cursor: default;
+}
+
+.viewer-transport { display: flex; align-items: center; gap: 2px; }
+.viewer-transport .skip { flex-direction: column; gap: 1px; height: 40px; padding: 0 8px; font-size: 10.5px; line-height: 1; }
+.viewer-transport .skip .icon { width: 15px; height: 15px; }
+.viewer-transport .skip small { opacity: 0.8; font-variant-numeric: tabular-nums; }
+
+.viewer-transport .play {
+  width: 40px;
+  height: 40px;
+  margin: 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.viewer-transport .play .icon { width: 18px; height: 18px; }
+.viewer-time { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.viewer-seek {
+  position: relative;
+  height: 20px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.viewer-seek::before,
+.viewer-fill {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.viewer-seek::before { right: 0; background: #ffffff40; }
+.viewer-fill { background: var(--accent); pointer-events: none; }
+.viewer-seek:hover::before, .viewer-seek:hover .viewer-fill { top: 7px; height: 6px; border-radius: 3px; }
+
+/* Kills, deaths and marks on the bar: a click on one goes there. */
+.viewer-ticks { position: absolute; inset: 0; pointer-events: none; }
+
+.viewer-tick {
+  position: absolute;
+  top: 3px;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--tint);
+  box-shadow: 0 0 0 1px #000000a6;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+.viewer-tick:hover { transform: scaleX(1.5) scaleY(1.25); }
+
+/* Over the bar, the picture at the time under the pointer (the editor's film strip). */
+.viewer-preview {
+  position: absolute;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 160px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.viewer-preview[hidden] { display: none; }
+
+.viewer-preview img {
+  width: 160px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid #ffffff40;
+  border-radius: 6px;
+  background: #000;
+  box-shadow: 0 8px 24px #00000099;
+}
+
+.viewer-preview img:not([src]) { visibility: hidden; }
+.viewer-preview span { padding: 1px 6px; border-radius: 4px; background: #000000b3; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.viewer-sound { display: flex; align-items: center; gap: 4px; }
+.viewer-sound .volume { width: 90px; }
+.viewer-modes { display: flex; align-items: center; gap: 2px; }
+
+/* The clip that follows at the end: on, the button takes the accent colour. */
+.viewer-stage .btn.ghost.auto-next:not(.on) { opacity: .55; }
+.viewer-stage .btn.ghost.auto-next.on { color: var(--accent); }
+
+/* A moment reached or a mark placed, at the top left of the picture. */
+.viewer-flash {
+  position: absolute;
+  z-index: 5;
+  top: 70px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 50%;
+  padding: 6px 12px 6px 10px;
+  border-left: 3px solid var(--tint);
+  border-radius: 6px;
+  background: #000000a6;
+  font-size: 13px;
+  pointer-events: none;
+  animation: viewer-in 0.18s ease-out;
+}
+
+.viewer-flash .flash-icon { display: flex; }
+.viewer-flash .icon { flex: none; width: 15px; height: 15px; color: var(--tint); }
+.viewer-flash span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* At the end of a clip, the next one of the list, played after a few seconds unless cancelled. */
+.viewer-upnext {
+  position: absolute;
+  z-index: 7;
+  right: 18px;
+  bottom: 110px;
+  display: grid;
+  gap: 4px;
+  width: min(320px, calc(100% - 36px));
+  padding: 14px 16px;
+  border: 1px solid #ffffff26;
+  border-radius: 10px;
+  background: #0d0f14e6;
+  box-shadow: 0 12px 40px #000000b3;
+  animation: viewer-in 0.18s ease-out;
+}
+
+.upnext-label { color: #ffffffa6; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.viewer-upnext b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.viewer-upnext small { color: #ffffffa6; font-variant-numeric: tabular-nums; }
+.upnext-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+@keyframes viewer-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* The details of the clip, at the right, over the picture. */
+.viewer-details { display: none; }
+
+.viewer-stage.details-open .viewer-details {
+  position: absolute;
+  z-index: 7;
+  top: 62px;
+  bottom: 96px;
+  right: 14px;
+  display: block;
+  width: 308px;
+  margin: 0;
+  overflow: auto;
+  border-color: #ffffff1f;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 40px #00000080;
+  cursor: default;
+  animation: viewer-drawer 180ms ease-out;
+}
+
+@keyframes viewer-drawer { from { opacity: 0; transform: translateX(12px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-details, .viewer-top, .viewer-controls, .viewer-side, .viewer-flash, .viewer-tick, .viewer-upnext { animation: none !important; transition: none !important; }
+}

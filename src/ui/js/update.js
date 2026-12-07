@@ -150,7 +150,7 @@ export function announceUpdate(app) {
   const version = app.state.update?.version;
   if (!version || version === announced) return;
   clearTimeout(retry);
-  if (document.querySelector('dialog[open], .menu') || app.editor?.videoOnly) {
+  if (document.querySelector('dialog[open], .menu') || app.editor?.videoOnly || app.viewer?.on) {
     retry = setTimeout(() => announceUpdate(app), RETRY);
     return;
   }

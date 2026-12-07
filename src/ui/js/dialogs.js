@@ -222,8 +222,18 @@ export function openSettings(app) {
     }));
   };
 
+  // Access from a phone, through HubStation (remote.js): whether HubStation can reach ClipShelf.
+  const remoteNote = h('p', { class: 'settings-text remote-note' });
+  const renderRemote = () => {
+    const remote = app.state.remote || { linked: false, error: '' };
+    remoteNote.textContent = remote.error || t(remote.linked ? 'remote.linked' : 'remote.noHub');
+    remoteNote.classList.toggle('remote-linked', !remote.error && remote.linked);
+    remoteNote.classList.toggle('remote-error', Boolean(remote.error));
+  };
+
   const render = () => {
     renderThemes();
+    renderRemote();
     folders.replaceChildren(...app.state.folders.map((folder) => {
       const box = h('input', {
         type: 'checkbox',
@@ -305,6 +315,9 @@ export function openSettings(app) {
     h('h3', {}, t('settings.theme')),
     h('div', { class: 'stack' }, t('settings.background'), themes),
     h('div', { class: 'stack' }, t('settings.accent'), accents),
+    h('h3', {}, t('remote.title')),
+    h('p', { class: 'settings-text' }, t('remote.text')),
+    remoteNote,
     h('h3', {}, t('shortcuts.title')),
     h('div', { class: 'settings-buttons' },
       button({ icon: 'keyboard', label: t('settings.showShortcuts'), onClick: () => call('showShortcuts') }),

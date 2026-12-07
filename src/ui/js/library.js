@@ -23,6 +23,8 @@ import { openDiscord } from './export.js';
 import { openAddGame } from './addGame.js';
 import { listHead, listRow, infoPanel } from './clipViews.js';
 import { openPalette } from './palette.js';
+import { watchable } from './viewer.js';
+import { shuffled } from '/shared/playback.mjs';
 
 /** What a dragged clip can be dropped on. */
 const CLIP_TARGETS = '.rail .game.category, .rail .tags .tag, .rail-body .game[data-game], .rail .game.favorites';
@@ -234,6 +236,7 @@ export class Library {
           h('div', { class: 'view-title' }, this.heading, this.summary),
           h('div', { class: 'search' }, icon('search'), this.search, this.clearSearch, this.suggestions),
           this.momentFilter,
+          button({ icon: 'shuffle', title: t('lib.randomClip'), class: 'ghost random', onClick: () => this.watchRandom() }),
           sort,
           size,
           h('div', { class: 'segmented' }, this.layoutButtons.grid, this.layoutButtons.list),
@@ -954,7 +957,7 @@ export class Library {
   clipHandlers(clip, playable) {
     return {
       onClick: (event) => this.click(clip, event),
-      onDblclick: () => this.open(clip.id),
+      onDblclick: () => this.watch(clip.id),
       onFocus: () => { this.focused = clip.id; },
       onContextmenu: (event) => this.menu(clip, event),
       onPointerdown: (event) => {
@@ -1021,8 +1024,45 @@ export class Library {
       more.length > 0 && h('span', { class: 'card-more', title: more.join(', ') }, `+${more.length}`));
   }
 
-  open(id) {
-    this.app.openClip(id, this.visible.filter((c) => !c.busy && !c.broken).map((c) => c.id));
+  /** The viewer, over the library: its arrows go through the clips shown. */
+  watch(id) {
+    this.app.watchClip(id, this.watchableIds());
+  }
+
+  /** The editor, in place of the library; its arrows go through the clips shown. */
+  edit(id) {
+    this.app.editClip(id, this.visible.filter((c) => !c.busy && !c.broken).map((c) => c.id));
+  }
+
+  /** The clips shown that the viewer can play, in their order. */
+  watchableIds() {
+    return this.visible.filter(watchable).map((clip) => clip.id);
+  }
+
+  /**
+   * A random queue of the clips shown (the game, category, search and filters chosen), in the viewer:
+   * its arrows and the clip that follows at the end go through it, each one playing at once. It never
+   * starts with the one picked last time, while there are others.
+   */
+  watchRandom() {
+    const clips = this.visible.filter(watchable);
+    const others = clips.length > 1 ? clips.filter((clip) => clip.id !== this.lastRandom) : clips;
+    if (!others.length) {
+      toast(t('lib.noClipHere'));
+      return;
+    }
+    const clip = others[Math.floor(Math.random() * others.length)];
+    this.lastRandom = clip.id;
+    this.app.watchClip(clip.id, shuffled(clips.map((c) => c.id), clip.id), { shuffled: true });
+  }
+
+  /** Back from the viewer: the card of the clip seen last has the focus, in view. */
+  focusCard(id) {
+    const el = id && this.cards.get(id);
+    if (!el) return;
+    this.select([id]);
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'nearest' });
   }
 
   /** Clips dropped on a folder, a tag, a game or the favourites. */
@@ -1102,7 +1142,8 @@ export class Library {
     const one = clips.length === 1;
     this.bar.replaceChildren(...[
       h('b', {}, t('lib.selected', { count: clips.length })),
-      one && button({ icon: 'scissors', label: t('lib.edit'), class: 'primary', onClick: () => this.open(clips[0].id) }),
+      one && watchable(clips[0]) && button({ icon: 'play', label: t('lib.watch'), class: 'ghost', onClick: () => this.watch(clips[0].id) }),
+      one && button({ icon: 'scissors', label: t('lib.edit'), class: 'primary', onClick: () => this.edit(clips[0].id) }),
       button({
         icon: clips.every((c) => c.favorite) ? 'heartOn' : 'heart',
         title: t('lib.favorite'),
@@ -1123,10 +1164,14 @@ export class Library {
     ].filter(Boolean));
   }
 
-  menu(clip, event) {
+  /**
+   * The menu of a clip. From the viewer (`viewer`), it is about the clip shown only, whatever the
+   * library has selected behind it.
+   */
+  menu(clip, event, { viewer = false } = {}) {
     event.preventDefault();
-    if (!this.selected.has(clip.id)) this.select([clip.id]);
-    const clips = this.selection();
+    if (!viewer && !this.selected.has(clip.id)) this.select([clip.id]);
+    const clips = viewer ? [clip] : this.selection();
     const { actions } = this.app;
     const one = clips.length === 1;
     showMenu({
@@ -1134,7 +1179,8 @@ export class Library {
       y: event.clientY,
       title: one ? format.title(clip) : t('lib.clipCount', { count: clips.length }),
       items: [
-        one && { icon: 'scissors', label: t('lib.edit'), hint: t('key.enter'), run: () => this.open(clip.id) },
+        one && !viewer && watchable(clip) && { icon: 'play', label: t('lib.watch'), hint: t('key.enter'), run: () => this.watch(clip.id) },
+        one && { icon: 'scissors', label: t('lib.edit'), hint: 'E', run: () => (viewer ? this.app.viewer.openEditor() : this.edit(clip.id)) },
         {
           icon: 'heart',
           tint: 'liked',
@@ -1298,7 +1344,8 @@ export class Library {
       pickCategory(this.app, clips, place);
     } else if (action === 'favorite' && clips.length) this.app.actions.favorite(clips);
     else if (key === 'escape') this.select([]);
-    else if (key === 'enter' && event.target.matches('.card, .list-row')) this.open(this.focused);
+    else if (key === 'enter' && event.target.matches('.card, .list-row')) this.watch(this.focused);
+    else if (key === 'e' && !event.ctrlKey && !event.altKey && clips.length === 1) this.edit(clips[0].id);
     else if (key === 'delete' && clips.length) this.app.actions.trash(clips);
   }
 
