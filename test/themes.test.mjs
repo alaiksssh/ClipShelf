@@ -27,7 +27,7 @@ test('every background with every colour gives the same properties', () => {
   assert.equal(themeColors('oled', 'blue').colors['on-accent'], '#000000');
 });
 
-test('seven backgrounds and nine colours, as in MediaDeck and GearScope', () => {
+test('seven backgrounds and nine colours, as in FileDeck and GearScope', () => {
   assert.deepEqual(Object.keys(BASES), ['auto', 'grey', 'oled', 'ocean', 'pastel', 'mono', 'light']);
   assert.deepEqual(Object.keys(ACCENTS), ['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'yellow', 'white']);
   assert.deepEqual(resolveTheme('ocean', 'white'), { base: 'ocean', accent: 'white' });

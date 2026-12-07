@@ -3,7 +3,7 @@
 // server, which listens on 127.0.0.1 only. While ClipShelf runs, a "link" file in HubStation's data
 // gives the port and a key made at each start; every request must carry that key (x-hub-key), so
 // neither the network nor a web page open on this PC can reach the library. HubStation names the
-// phone in x-hub-device. This is the way MediaDeck does it (its remote.js), without the PIN lock,
+// phone in x-hub-device. This is the way FileDeck does it (its remote.js), without the PIN lock,
 // which ClipShelf does not have.
 const http = require('node:http');
 const fs = require('node:fs');

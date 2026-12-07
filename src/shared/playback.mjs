@@ -1,5 +1,5 @@
 // Rules of the viewer that need no page: which picture of the film strip shows over the bar, the order
-// of a random queue and the clip that plays next. The same rules as MediaDeck's viewer.
+// of a random queue and the clip that plays next. The same rules as FileDeck's viewer.
 
 /**
  * The number of pictures in the editor's film strip, as main/derived.js makes it: one every 3 s,

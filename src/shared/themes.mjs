@@ -1,6 +1,6 @@
 // Colour themes: a background and a main colour, chosen apart. Every colour of the app comes from the
 // CSS properties these give. The main process keeps the colours of the window bar in step
-// (THEME_BARS in main.js). MediaDeck and GearScope offer the same backgrounds and colours.
+// (THEME_BARS in main.js). FileDeck and GearScope offer the same backgrounds and colours.
 
 // The colours of kinds of things (kills, tracks, disks…): bright on dark, deeper on light, to stay
 // readable. Some backgrounds bring their own.

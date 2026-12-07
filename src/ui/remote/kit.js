@@ -1,5 +1,6 @@
-// What every part of the phone page uses: texts, elements, icons, calls to the PC, sheets that slide
-// up from the bottom, and the back button of the phone, which closes what was opened last.
+// What every part of the page uses: texts, elements, icons, calls to the PC, sheets that slide up from
+// the bottom (dialogs in the middle on a wide screen), menus at the pointer, and the back button of the
+// phone (or Escape), which closes what was opened last. The page serves a phone and a browser on a PC.
 import { translator } from '../../shared/i18n.mjs';
 import { themeColors } from '../../shared/themes.mjs';
 import { ICONS, VIEWBOX } from '../js/icons.js';
@@ -23,6 +24,15 @@ export function applyTheme(theme, accent) {
   root.style.colorScheme = chosen.scheme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', chosen.colors.bg);
 }
+
+/**
+ * A mouse that hovers: the page then behaves as ClipShelf on the PC (a click selects, a double-click
+ * opens, a right click shows a menu, previews play under the pointer). A finger taps to open instead.
+ */
+export const desk = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+/** A size in bytes, in the words of the PC's language. */
+export const bytes = (value) => words.bytes(value);
 
 /** Builds an element. Children given as strings become text, so file names can't inject HTML. */
 export function h(tag, props = {}, ...children) {
@@ -113,6 +123,7 @@ export async function act(name, body) {
 // late while pushState is not, so an entry per layer gets out of step when a sheet closes and the
 // next opens at once, and the back button then leaves the page.
 const layers = [];
+const closers = new Map();
 let armed = false;
 let ignoredPops = 0;
 
@@ -126,10 +137,11 @@ function arm() {
 export function pushLayer(close) {
   layers.push(close);
   arm();
-  return () => {
+  const closer = () => {
     const at = layers.indexOf(close);
     if (at < 0) return;
     layers.splice(at, 1);
+    closers.delete(close);
     close();
     if (!layers.length && armed) {
       armed = false;
@@ -137,6 +149,48 @@ export function pushLayer(close) {
       history.back();
     }
   };
+  closers.set(close, closer);
+  return closer;
+}
+
+/** Closes what was opened last (Escape on a PC). Returns whether something was open. */
+export function closeLast() {
+  const last = layers.at(-1);
+  if (!last) return false;
+  closers.get(last)();
+  return true;
+}
+
+/**
+ * A menu at the pointer, as the right click on the PC. `items`: { icon, label, run, danger, hint } or '-'
+ * between groups; false ones are left out. It closes on a choice, a click elsewhere, or Escape.
+ */
+export function openMenu({ x, y, title, items }) {
+  const list = items.filter(Boolean).filter((item, i, all) => item !== '-' || (i > 0 && i < all.length - 1 && all[i - 1] !== '-'));
+  let close;
+  const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': title },
+    title && h('div', { class: 'menu-title' }, title),
+    ...list.map((item) => (item === '-' ? h('div', { class: 'menu-line' }) : h('button', {
+      type: 'button',
+      class: `menu-item ${item.danger ? 'danger' : ''}`,
+      role: 'menuitem',
+      onClick: () => {
+        close();
+        item.run();
+      },
+    }, icon(item.icon), h('span', {}, item.label), item.hint && h('small', {}, item.hint)))));
+  const layer = h('div', { class: 'menu-layer', onPointerdown: (event) => event.target === layer && close(), onContextmenu: (event) => {
+    event.preventDefault();
+    close();
+  } }, menu);
+  document.body.append(layer);
+  // Inside the window, as near the pointer as it fits.
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(6, Math.min(x, innerWidth - width - 6))}px`;
+  menu.style.top = `${Math.max(6, Math.min(y, innerHeight - height - 6))}px`;
+  menu.querySelector('.menu-item')?.focus();
+  close = pushLayer(() => layer.remove());
+  return close;
 }
 
 window.addEventListener('popstate', () => {

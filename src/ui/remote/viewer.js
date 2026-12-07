@@ -1,15 +1,23 @@
-// One clip over the whole screen of the phone, in the phone's own player. The arrows go through the
-// clips of the grid it was opened from; a swipe down closes it. The bar at the bottom sorts the clip
-// without leaving it, and lists its kills, deaths and marks to jump to.
+// The player of the page, as that of the app: the clip with the controls of the app (play, 5 s back and
+// forward, the time, a seek bar with the kills, deaths and marks of the clip, the volume, the speed,
+// full screen) and the next clip counted down at the end. The list of its moments jumps to one. On a
+// phone it fills the screen; on a wide screen it opens in a frame over the clips (phone.css), and full
+// screen on request.
 //
 // Safari reads only some files as they are (remote.js gives `play`): an MKV of OBS gets a quick copy
 // made on the PC, the picture only copied; a file Safari still refuses gets one encoded again.
-import { t, h, icon, button, act, api, pushLayer, shown, openSheet, row, duration } from './kit.js';
-import { countMoments } from '../../shared/moments.mjs';
+import { t, h, icon, button, act, api, pushLayer, closeLast, shown, openSheet, row, duration, desk } from './kit.js';
+import { countMoments, colorOf } from '../../shared/moments.mjs';
+import { nextClip } from '../../shared/playback.mjs';
 
-const CLOSE_SWIPE = 110; // Pixels down before a swipe closes the viewer.
+const CLOSE_SWIPE = 110; // Pixels down before a swipe closes the player.
 const NEXT_MODE = { direct: 'remux', remux: 'encode', encode: null };
 const MOMENT_ICONS = { kill: 'crosshair', death: 'skull', mark: 'flag' };
+const CONTROLS_DELAY = 2500; // Milliseconds without a move before the bars hide over a playing clip.
+const SKIP = 5; // Seconds, with the arrows and the buttons.
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const NEXT_DELAY = 5; // Seconds shown before the next clip plays by itself.
+const BEFORE_MOMENT = 2; // Seconds played before a moment jumped to, to see it come.
 
 export class Viewer {
   constructor(app, organizer) {
@@ -21,40 +29,164 @@ export class Viewer {
     this.waiting = false;
     this.closeLayer = null;
 
-    this.video = h('video', {
-      class: 'viewer-video', controls: true, playsinline: true, preload: 'metadata', onError: () => this.failed(),
-    });
+    this.video = h('video', { class: 'viewer-media viewer-video', playsinline: true, preload: 'metadata', onError: () => this.failed() });
     this.messageText = h('p', {});
     this.cancel = button({ label: t('common.cancel'), onClick: () => this.stopWaiting() });
     this.message = h('div', { class: 'viewer-message', hidden: true }, this.messageText, this.cancel);
-    this.stage = h('div', { class: 'viewer-stage' }, this.video, this.message);
+
+    this.upNextTitle = h('b', {});
+    this.upNextCount = h('small', {});
+    this.upNext = h('div', { class: 'viewer-upnext', hidden: true },
+      h('small', {}, t('viewer.upNext')), this.upNextTitle, this.upNextCount,
+      h('div', {},
+        button({ label: t('viewer.playNow'), class: 'primary small', onClick: () => this.playNext() }),
+        button({ label: t('common.cancel'), class: 'ghost small', onClick: () => this.cancelNext() })));
+
     this.title = h('h2', {});
     this.counter = h('small', {});
-    this.previous = button({ icon: 'back', title: t('phone.previous'), class: 'ghost', onClick: () => this.step(-1) });
-    this.next = button({ icon: 'next', title: t('phone.next'), class: 'ghost', onClick: () => this.step(1) });
-    this.favorite = button({ icon: 'heart', title: t('lib.favorites'), class: 'ghost', onClick: () => this.organizer.favorite([this.clip.id]) });
-    this.moments = button({ icon: 'crosshair', title: t('info.moments'), class: 'ghost', onClick: () => this.openMoments() });
     this.badges = h('div', { class: 'viewer-badges' });
+    this.favorite = button({ icon: 'heart', title: t('lib.favorite'), class: 'ghost', onClick: () => this.organizer.favorite([this.clip.id]) });
+    this.moments = button({ icon: 'crosshair', title: t('info.moments'), class: 'ghost', onClick: () => this.openMoments() });
+    this.top = h('header', { class: 'viewer-top' },
+      h('div', { class: 'viewer-name' }, this.title, this.counter, this.badges),
+      h('div', { class: 'viewer-actions' },
+        this.favorite,
+        this.moments,
+        button({ icon: 'category', title: t('info.category'), class: 'ghost', onClick: () => this.organizer.category([this.clip.id]) }),
+        button({ icon: 'tag', title: t('lib.tags'), class: 'ghost', onClick: () => this.organizer.tags([this.clip.id]) }),
+        button({ icon: 'game', title: t('phone.game'), class: 'ghost', onClick: () => this.organizer.game([this.clip.id]) }),
+        button({ icon: 'more', title: t('phone.more'), class: 'ghost', onClick: () => this.organizer.more([this.clip.id], { onGone: () => this.gone() }) }),
+        button({ icon: 'close', title: t('common.close'), class: 'ghost', onClick: () => this.closeLayer?.() })));
+    this.previous = h('button', { type: 'button', class: 'viewer-side previous', title: t('phone.previous'), 'aria-label': t('phone.previous'), onClick: () => this.step(-1) }, icon('back'));
+    this.next = h('button', { type: 'button', class: 'viewer-side next', title: t('phone.next'), 'aria-label': t('phone.next'), onClick: () => this.step(1) }, icon('next'));
 
-    this.root = h('div', { class: 'viewer', hidden: true },
-      h('header', { class: 'viewer-top' },
-        button({ icon: 'close', title: t('common.close'), class: 'ghost', onClick: () => this.closeLayer?.() }),
-        h('div', { class: 'viewer-titles' }, this.title, this.counter),
-        this.previous, this.next),
-      this.stage,
-      h('footer', { class: 'viewer-bar' },
-        this.badges,
-        h('div', { class: 'viewer-actions' },
-          this.favorite,
-          this.moments,
-          button({ icon: 'category', title: t('info.category'), class: 'ghost', onClick: () => this.organizer.category([this.clip.id]) }),
-          button({ icon: 'tag', title: t('lib.tags'), class: 'ghost', onClick: () => this.organizer.tags([this.clip.id]) }),
-          button({ icon: 'game', title: t('phone.game'), class: 'ghost', onClick: () => this.organizer.game([this.clip.id]) }),
-          button({ icon: 'more', title: t('phone.more'), class: 'ghost', onClick: () => this.organizer.more([this.clip.id], { onGone: () => this.gone() }) }))));
+    // The controls of the app.
+    this.play = h('button', { type: 'button', class: 'play', 'aria-label': t('phone.play'), onClick: () => this.toggle() }, icon('play'));
+    const skip = (seconds, name) => {
+      const label = seconds > 0 ? t('viewer.forward', { n: SKIP }) : t('viewer.back', { n: SKIP });
+      return h('button', { type: 'button', class: 'btn ghost skip', title: label, 'aria-label': label, onClick: () => this.skip(seconds) },
+        icon(name), h('span', {}, `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)}`));
+    };
+    this.time = h('span', { class: 'video-time' });
+    this.fill = h('span', { class: 'seek-fill' });
+    this.knob = h('span', { class: 'seek-knob' });
+    this.marksBar = h('span', {});
+    this.seek = h('div', { class: 'seek', role: 'slider', 'aria-label': t('phone.seek'), tabindex: -1 }, this.fill, this.marksBar, this.knob);
+    this.mute = button({ icon: 'volume', title: t('editor.mute'), class: 'ghost', onClick: () => this.setMuted(!this.video.muted) });
+    this.volume = h('input', {
+      class: 'volume', type: 'range', min: '0', max: '1', step: '0.05', 'aria-label': t('phone.volume'),
+      onInput: (event) => {
+        this.video.volume = Number(event.target.value);
+        this.setMuted(this.video.volume === 0);
+        store('volume', this.video.volume);
+      },
+    });
+    this.speed = button({ label: '1×', title: t('phone.speed'), class: 'ghost speed', onClick: () => this.changeSpeed(1, true) });
+    this.fullButton = button({ icon: 'cornersOut', title: t('viewer.fullScreen'), class: 'ghost', onClick: () => this.toggleFull() });
+    this.controls = h('div', { class: 'viewer-controls' },
+      this.seek,
+      h('div', { class: 'video-transport' }, skip(-SKIP, 'rewind'), this.play, skip(SKIP, 'forward')),
+      this.time,
+      h('div', { class: 'viewer-modes' },
+        h('div', { class: 'viewer-sound' }, this.mute, this.volume),
+        this.speed,
+        this.fullButton));
+
+    this.stage = h('div', { class: 'viewer-stage' },
+      this.video, this.message, this.upNext, this.top, this.previous, this.next, this.controls);
+    this.root = h('div', {
+      class: 'viewer',
+      hidden: true,
+      role: 'dialog',
+      'aria-modal': 'true',
+      // On a wide screen, a click beside the frame closes the player, as in the app.
+      onClick: (event) => event.target === this.root && this.closeLayer?.(),
+    }, this.stage);
     document.body.append(this.root);
 
-    // A swipe down closes the viewer; the clip follows the finger meanwhile, so the gesture can be
-    // seen and given up by going back up. Not across: the timeline of the player is dragged across.
+    const saved = Number(remember('volume', 1));
+    this.video.volume = Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
+    this.volume.value = String(this.video.volume);
+    this.wireVideo();
+    this.wireSeek();
+    this.wireTouch();
+    // The bars show while the pointer moves, and hide after a while over a playing clip.
+    this.stage.addEventListener('pointermove', (event) => event.pointerType === 'mouse' && this.wake());
+    this.stage.addEventListener('pointerleave', () => desk && !this.video.paused && this.sleep());
+    document.addEventListener('fullscreenchange', () => this.paintFull());
+    document.addEventListener('webkitfullscreenchange', () => this.paintFull());
+  }
+
+  get on() {
+    return Boolean(this.clip);
+  }
+
+  wireVideo() {
+    const { video } = this;
+    video.addEventListener('loadedmetadata', () => {
+      if (this.startAt > 0 && this.startAt < video.duration) video.currentTime = this.startAt;
+      this.startAt = null;
+      this.paintTime();
+      this.paintMarks();
+    });
+    video.addEventListener('timeupdate', () => this.paintTime());
+    video.addEventListener('play', () => {
+      this.paintPlay();
+      this.wake();
+    });
+    video.addEventListener('pause', () => {
+      this.paintPlay();
+      this.wake(true);
+    });
+    video.addEventListener('ended', () => this.offerNext());
+    video.addEventListener('volumechange', () => this.paintSound());
+    video.addEventListener('ratechange', () => {
+      this.speed.querySelector('span').textContent = `${video.playbackRate}×`;
+    });
+    // A click on the picture plays or pauses, as in the app; on a phone a tap shows or hides the bars.
+    video.addEventListener('click', () => {
+      if (desk) this.toggle();
+      else if (this.stage.classList.contains('awake')) this.sleep();
+      else this.wake();
+    });
+    video.addEventListener('dblclick', () => desk && this.toggleFull());
+  }
+
+  /** The seek bar: a click or a drag goes there; a click on a moment goes a little before it. */
+  wireSeek() {
+    const timeAt = (event) => {
+      const box = this.seek.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * this.length();
+    };
+    let dragging = false;
+    this.seek.addEventListener('pointerdown', (event) => {
+      if (!this.length()) return;
+      const mark = event.target.closest('.seek-mark');
+      if (mark) {
+        this.goTo(Number(mark.dataset.time));
+        return;
+      }
+      dragging = true;
+      this.seek.setPointerCapture(event.pointerId);
+      this.video.currentTime = timeAt(event);
+      this.paintTime();
+    });
+    this.seek.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      this.video.currentTime = timeAt(event);
+      this.paintTime();
+    });
+    const stop = () => {
+      dragging = false;
+    };
+    this.seek.addEventListener('pointerup', stop);
+    this.seek.addEventListener('pointercancel', stop);
+    this.seek.addEventListener('lostpointercapture', stop);
+  }
+
+  // A swipe down closes the player; the clip follows the finger meanwhile, so the gesture can be seen and
+  // given up by going back up. Not across: the seek bar is dragged across.
+  wireTouch() {
     let start = null;
     let downward = null; // Decided on the first moves: true down, false across, null not yet.
     const settle = () => {
@@ -63,7 +195,8 @@ export class Viewer {
       this.root.classList.remove('dragging');
     };
     this.stage.addEventListener('touchstart', (event) => {
-      start = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+      const inside = event.target.closest('.viewer-controls, .viewer-top, .viewer-upnext');
+      start = event.touches.length === 1 && !inside ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
       downward = null;
     }, { passive: true });
     this.stage.addEventListener('touchmove', (event) => {
@@ -98,10 +231,6 @@ export class Viewer {
     });
   }
 
-  get on() {
-    return Boolean(this.clip);
-  }
-
   open(id, order) {
     this.order = order;
     if (!this.closeLayer) {
@@ -116,9 +245,12 @@ export class Viewer {
     const clip = this.app.clip(id);
     if (!clip) return;
     if (this.waiting && this.clip) api('cancelCopy', { id: this.clip.id });
+    this.cancelNext();
     this.clip = clip;
     this.waiting = false;
     this.message.hidden = true;
+    this.shownMarks = null;
+    this.startAt = null;
     if (clip.play === 'direct') {
       this.mode = 'direct';
       this.load(`media/${clip.id}?${clip.key}`);
@@ -128,6 +260,7 @@ export class Viewer {
     // Opened, it is no longer new.
     if (clip.isNew) api('update', { ids: [clip.id], patch: { seen: true } });
     this.paint();
+    this.wake(true);
   }
 
   paint() {
@@ -149,6 +282,12 @@ export class Viewer {
       clip.category && h('span', { class: 'chip' }, icon('category'), clip.category),
       ...clip.tags.map((tag) => h('span', { class: 'chip' }, `#${tag}`)),
     ));
+    this.paintMarks();
+  }
+
+  momentLabel(moment) {
+    const label = { kill: t('phone.kill'), death: t('phone.death'), mark: t('phone.mark') };
+    return moment.name || label[moment.kind] || moment.kind;
   }
 
   /** The kills, deaths and marks of the clip: a tap plays from a little before. */
@@ -156,22 +295,23 @@ export class Viewer {
     const { clip } = this;
     if (!clip?.moments.length) return;
     const sheet = openSheet({ title: t('info.moments') });
-    const label = { kill: t('phone.kill'), death: t('phone.death'), mark: t('phone.mark') };
     sheet.body.append(...[...clip.moments].sort((a, b) => a.time - b.time).map((moment) => row({
       icon: MOMENT_ICONS[moment.kind] || 'flag',
-      label: moment.name || label[moment.kind] || moment.kind,
+      label: this.momentLabel(moment),
       detail: duration(moment.time),
       onClick: () => {
         sheet.close();
-        // The phone's player may not have the file yet: the time is set once it can seek.
-        const seek = () => {
-          this.video.currentTime = Math.max(0, moment.time - 2);
-          this.video.play().catch(() => {});
-        };
-        if (this.video.readyState >= 1) seek();
-        else this.video.addEventListener('loadedmetadata', seek, { once: true });
+        this.goTo(moment.time);
       },
     })));
+  }
+
+  /** Plays from a little before a moment. The player may not have the file yet: the time waits for it. */
+  goTo(time) {
+    const at = Math.max(0, time - BEFORE_MOMENT);
+    if (this.video.readyState >= 1) this.video.currentTime = at;
+    else this.startAt = at;
+    this.video.play().catch(() => {});
   }
 
   /** The state changed on the PC or here: the clip shown may have new details, a new id, or be gone. */
@@ -187,7 +327,7 @@ export class Viewer {
     this.paint();
   }
 
-  /** The clip shown left (Recycle Bin, renamed): the next one, or back to the grid. */
+  /** The clip shown left (Recycle Bin, renamed): the next one, or back to the clips. */
   gone() {
     const at = this.order.indexOf(this.clip?.id);
     const order = this.order.filter((id) => id !== this.clip?.id && this.app.clip(id));
@@ -207,10 +347,10 @@ export class Viewer {
 
   load(src) {
     this.video.src = src;
-    this.video.play().catch(() => {}); // The phone may want a tap first.
+    this.video.play().catch(() => this.paintPlay()); // The phone may want a tap first.
   }
 
-  /** A copy the phone can read, made on the PC once and then kept a few days. */
+  /** A copy the browser can read, made on the PC once and then kept a few days. */
   async prepare(mode) {
     const { clip } = this;
     this.stopVideo();
@@ -245,7 +385,7 @@ export class Viewer {
     this.showMessage(t('phone.canceled'));
   }
 
-  /** The phone refused the file: the next kind of copy, until the slow one; then it gives up. */
+  /** The browser refused the file: the next kind of copy, until the slow one; then it gives up. */
   failed() {
     if (!this.clip || !this.video.getAttribute('src')) return;
     const next = NEXT_MODE[this.mode];
@@ -265,16 +405,204 @@ export class Viewer {
     this.video.load();
   }
 
-  /** Closed by the back button, the cross, or because nothing is left to show. */
+  // ---- The controls ----
+
+  length() {
+    return Number.isFinite(this.video.duration) && this.video.duration > 0 ? this.video.duration : this.clip?.duration || 0;
+  }
+
+  toggle() {
+    if (this.video.paused) this.video.play().catch(() => {});
+    else this.video.pause();
+  }
+
+  skip(seconds) {
+    if (!this.length()) return;
+    this.video.currentTime = Math.min(this.length(), Math.max(0, this.video.currentTime + seconds));
+    this.paintTime();
+    this.wake();
+  }
+
+  setMuted(on) {
+    this.video.muted = on;
+    if (!on && this.video.volume === 0) this.video.volume = 0.5;
+    this.paintSound();
+  }
+
+  /** One speed slower or faster; the button goes round them all. */
+  changeSpeed(delta, round = false) {
+    const at = Math.max(0, SPEEDS.indexOf(this.video.playbackRate));
+    const next = at + delta;
+    this.video.playbackRate = round ? SPEEDS[next % SPEEDS.length] : SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, next))];
+  }
+
+  /** Full screen: the whole frame on a PC; on an iPhone only its own player can. */
+  toggleFull() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    const ask = this.root.requestFullscreen || this.root.webkitRequestFullscreen;
+    if (ask) ask.call(this.root)?.catch?.(() => {});
+    else this.video.webkitEnterFullscreen?.();
+  }
+
+  paintFull() {
+    const full = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    this.root.classList.toggle('full', full);
+    this.fullButton.replaceChildren(icon(full ? 'cornersIn' : 'cornersOut'));
+  }
+
+  paintPlay() {
+    const paused = this.video.paused;
+    this.play.replaceChildren(icon(paused ? 'play' : 'pause'));
+    this.play.title = paused ? t('phone.play') : t('viewer.pause');
+    this.play.setAttribute('aria-label', this.play.title);
+  }
+
+  paintSound() {
+    const silent = this.video.muted || this.video.volume === 0;
+    this.mute.replaceChildren(icon(silent ? 'muted' : 'volume'));
+    this.mute.title = silent ? t('phone.unmute') : t('editor.mute');
+    this.volume.value = String(this.video.muted ? 0 : this.video.volume);
+  }
+
+  paintTime() {
+    const length = this.length();
+    const time = Math.min(length, this.video.currentTime || 0);
+    const share = length ? `${(time / length) * 100}%` : '0%';
+    this.fill.style.width = share;
+    this.knob.style.left = share;
+    this.time.textContent = `${duration(time)} / ${duration(length)}`;
+  }
+
+  /** The kills, deaths and marks on the seek bar, in their colours, as in the app. */
+  paintMarks() {
+    const length = this.length();
+    const moments = length ? [...(this.clip.moments || [])].filter((moment) => moment.time <= length) : [];
+    const key = JSON.stringify([length, moments]);
+    if (key === this.shownMarks) return;
+    this.shownMarks = key;
+    this.marksBar.replaceChildren(...moments.map((moment) => h('span', {
+      class: 'seek-mark',
+      'data-time': String(moment.time),
+      style: { left: `${(moment.time / length) * 100}%`, '--tint': `var(--${colorOf(moment)})` },
+      title: `${this.momentLabel(moment)} · ${duration(moment.time)}`,
+    })));
+  }
+
+  // ---- The next clip, at the end ----
+
+  offerNext() {
+    const at = this.order.indexOf(this.clip?.id);
+    const id = nextClip(this.order, at, (other) => {
+      const clip = this.app.clip(other);
+      return Boolean(clip?.key) && !clip.busy && !clip.broken && Boolean(clip.play);
+    });
+    if (!id) return;
+    let left = NEXT_DELAY;
+    this.nextId = id;
+    this.upNextTitle.textContent = this.app.clip(id).title || this.app.clip(id).name;
+    this.upNextCount.textContent = t('viewer.upNextIn', { n: left });
+    this.upNext.hidden = false;
+    this.nextTimer = setInterval(() => {
+      left -= 1;
+      if (left > 0) this.upNextCount.textContent = t('viewer.upNextIn', { n: left });
+      else this.playNext();
+    }, 1000);
+  }
+
+  playNext() {
+    const id = this.nextId;
+    this.cancelNext();
+    if (id && this.app.clip(id)) this.show(id);
+  }
+
+  cancelNext() {
+    clearInterval(this.nextTimer);
+    this.nextTimer = null;
+    this.nextId = null;
+    this.upNext.hidden = true;
+  }
+
+  // ---- The bars ----
+
+  wake(stay = false) {
+    this.stage.classList.add('awake');
+    clearTimeout(this.sleepTimer);
+    if (stay || this.video.paused) return;
+    this.sleepTimer = setTimeout(() => this.sleep(), CONTROLS_DELAY);
+  }
+
+  sleep() {
+    clearTimeout(this.sleepTimer);
+    if (this.video.paused) return;
+    this.stage.classList.remove('awake');
+  }
+
+  /** The keys of the app's player, with a keyboard. */
+  key(event) {
+    if (event.target.closest?.('input, textarea, select') && event.target !== this.volume) return;
+    // A sheet or a menu over the player: Escape closes it, and the other keys are its own.
+    if (document.querySelector('.sheet-layer, .menu-layer')) {
+      if (event.key === 'Escape') closeLast();
+      return;
+    }
+    const keys = {
+      Escape: () => {
+        if (document.fullscreenElement) this.toggleFull();
+        else this.closeLayer?.();
+      },
+      ' ': () => this.toggle(),
+      k: () => this.toggle(),
+      f: () => this.organizer.favorite([this.clip.id]),
+      F11: () => this.toggleFull(),
+      m: () => this.setMuted(!this.video.muted),
+      '<': () => this.changeSpeed(-1),
+      '>': () => this.changeSpeed(1),
+      ArrowLeft: () => (event.shiftKey ? this.step(-1) : this.skip(-SKIP)),
+      ArrowRight: () => (event.shiftKey ? this.step(1) : this.skip(SKIP)),
+      PageUp: () => this.step(-1),
+      PageDown: () => this.step(1),
+      Home: () => this.skip(-this.length()),
+      End: () => this.skip(this.length()),
+    };
+    const run = keys[event.key] || keys[event.key.toLowerCase()];
+    if (!run) return;
+    event.preventDefault();
+    run();
+  }
+
+  /** Closed by the back button, Escape, the cross, or because nothing is left to show. */
   hide() {
     if (this.waiting && this.clip) api('cancelCopy', { id: this.clip.id });
     this.waiting = false;
+    this.cancelNext();
+    clearTimeout(this.sleepTimer);
     this.stopVideo();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     const last = this.clip?.id;
     this.clip = null;
     this.closeLayer = null;
     this.root.hidden = true;
     document.body.classList.remove('viewing');
     this.app.closedViewer(last);
+  }
+}
+
+// The volume chosen is kept on this device.
+function remember(name, fallback) {
+  try {
+    return localStorage.getItem(`clipshelf.${name}`) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function store(name, value) {
+  try {
+    localStorage.setItem(`clipshelf.${name}`, String(value));
+  } catch {
+    // Private browsing: the choice lasts this visit only.
   }
 }

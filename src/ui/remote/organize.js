@@ -151,6 +151,23 @@ export function createOrganizer(app) {
     await done();
   }
 
+  /** The name of the file on the disk. */
+  async function rename(clip) {
+    const name = await askText({ title: t('lib.renameFile'), label: t('phone.name'), value: clip.name, action: t('common.rename') });
+    if (name && name !== clip.name) {
+      await act('rename', { id: clip.id, name });
+      await done();
+    }
+  }
+
+  /** The file itself, saved on this device by the browser. */
+  function download(clip) {
+    const link = h('a', { href: `media/${clip.id}?download`, download: `${clip.name}.${clip.ext}`, hidden: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
   /** The other actions on clips: the title, the file's name, saving to the phone, the Recycle Bin. */
   function more(ids, { onGone } = {}) {
     const clips = clipsOf(ids);
@@ -240,5 +257,5 @@ export function createOrganizer(app) {
     await done();
   }
 
-  return { favorite, category, tags, game, more, labelMenu, newLabel };
+  return { favorite, category, tags, game, more, rename, download, trash, labelMenu, newLabel };
 }

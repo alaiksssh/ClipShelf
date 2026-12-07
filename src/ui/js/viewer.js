@@ -1,4 +1,4 @@
-// A clip watched over the library, opened with a double-click (or Enter) on its card, as in MediaDeck.
+// A clip watched over the library, opened with a double-click (or Enter) on its card, as in FileDeck.
 // It has two sizes: a 16:9 frame in the middle of the window with the library dimmed around it, where
 // every clip opens, and the whole screen, kept until the viewer closes (F11, the button, or a
 // double-click on the picture). Only clips go full screen, never the app (the user's choice).

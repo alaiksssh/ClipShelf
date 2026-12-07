@@ -1,4 +1,4 @@
-/* A clip watched over the library (viewer.js), as in MediaDeck: no bar, no column, the controls hide
+/* A clip watched over the library (viewer.js), as in FileDeck: no bar, no column, the controls hide
    while it plays. Under menus (z-index 50), toasts and tooltips, which must show over it. */
 #viewer {
   position: fixed;
