@@ -11,6 +11,8 @@ const { cleanTitle, cleanCategory, cleanTag } = require('./organizer');
 const { t } = require('./i18n');
 
 const EXTENSIONS = new Set(['.mp4', '.mkv', '.mov', '.webm', '.m4v', '.avi', '.flv', '.ts']);
+// The library as the last scan left it is kept up to this many clips (Library.remember).
+const REMEMBERED = 20000;
 const SETTLE_MS = 4000;
 const SAMPLE_BYTES = 65536;
 const PROBE_VERSION = 2; // Raise when probe() learns something, so that known clips are read again.
@@ -65,9 +67,9 @@ function freeName(dir, name, extension) {
 
 class Library extends EventEmitter {
   /** `games` holds the games the user added, whose spelling wins. */
-  constructor({ settings, meta, index, obsLogs, games = null }) {
+  constructor({ settings, meta, index, obsLogs, games = null, last = null }) {
     super();
-    Object.assign(this, { settings, meta, index, obsLogs, games });
+    Object.assign(this, { settings, meta, index, obsLogs, games, last });
     this.clips = new Map();
     // Old id -> new id. What the page asked for just before a move, such as pictures of a film
     // strip, still finds the clip.
@@ -76,6 +78,27 @@ class Library extends EventEmitter {
     this.scanning = null;
     this.dirty = false;
     this.timer = null;
+  }
+
+  /**
+   * Shows the library of the last scan while the first one of this run goes: a disk asleep takes several
+   * seconds to answer, and the page (a phone's above all) stayed empty meanwhile. The scan corrects it.
+   */
+  recall() {
+    const kept = this.last?.data;
+    if (this.clips.size || !Array.isArray(kept?.clips)) return;
+    const roots = new Set(this.settings.data.folders);
+    this.clips = new Map(kept.clips.filter((clip) => roots.has(clip.root)).map((clip) => [clip.id, clip]));
+  }
+
+  /** Keeps what a scan found for the next start; written only when it changed. */
+  remember() {
+    if (!this.last) return;
+    const clips = [...this.clips.values()].filter((clip) => !clip.busy);
+    const data = clips.length > REMEMBERED ? {} : { clips };
+    if (JSON.stringify(data) === JSON.stringify(this.last.data)) return;
+    this.last.data = data;
+    this.last.save();
   }
 
   start() {
@@ -176,6 +199,7 @@ class Library extends EventEmitter {
     })));
 
     this.clips = next;
+    this.remember();
     if ([...next.values()].some((clip) => clip.busy)) this.schedule(SETTLE_MS);
     this.emit('change');
   }

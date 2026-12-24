@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { WebFiles, sendJson } = require('./webFiles');
 const { serveFile } = require('./protocol');
 const { phoneMode } = require('./derived');
 
@@ -67,6 +68,12 @@ class Remote {
     // A new key at each start: a link file left by a crash opens nothing once ClipShelf runs again.
     this.key = randomBytes(32).toString('base64url');
     this.linked = false;
+    this.web = new WebFiles({
+      source: path.join(__dirname, '..'), dirs: STATIC_DIRS, files: STATIC_FILES, page: 'ui/remote/index.html', entry: 'ui/remote/phone.js',
+    });
+    // Counts the changes, so that a phone whose stream opens (again) knows whether it missed one.
+    this.changes = 0;
+    this.run = randomBytes(4).toString('hex');
     this.streams = new Set(); // { res, device } of the open streams of changes.
     this.changeTimer = null;
     this.ping = null;
@@ -210,12 +217,18 @@ class Remote {
 
   /** The library or the settings changed: the phones read the state again, once for many changes. */
   changed() {
+    this.changes += 1;
     if (this.changeTimer || !this.streams.size) return;
     this.changeTimer = setTimeout(() => {
       this.changeTimer = null;
       this.broadcast('changed');
     }, 250);
     this.changeTimer.unref?.();
+  }
+
+  /** What the page of a phone was made from: another value means it has to be read again. */
+  revision() {
+    return `${this.run}.${this.changes}`;
   }
 
   broadcast(event, data = {}, device = null) {
@@ -249,6 +262,7 @@ class Remote {
     };
     return {
       version: state.version,
+      revision: this.revision(),
       scanned: state.scanned,
       language: this.language(),
       theme: state.theme,
@@ -363,15 +377,12 @@ class Remote {
     }
     const url = new URL(req.url, 'http://phone');
     const parts = url.pathname.split('/').filter(Boolean);
-    const source = path.join(__dirname, '..');
     const reading = req.method === 'GET' || req.method === 'HEAD';
 
     if (reading) {
       // The page, and what it loads: it holds nothing of the library.
       if (url.pathname === '/' || url.pathname === '/index.html') {
-        return this.send(req, res, await serveFile(path.join(source, 'ui/remote/index.html')), {
-          'Content-Security-Policy': PAGE_POLICY, 'Cache-Control': 'no-cache',
-        });
+        return this.web.sendPage(req, res, { 'Content-Security-Policy': PAGE_POLICY });
       }
       let relative;
       try {
@@ -379,13 +390,7 @@ class Remote {
       } catch {
         return this.json(res, 404, { error: 'Not found' });
       }
-      if (!relative.includes('..') && (STATIC_FILES.includes(relative) || STATIC_DIRS.some((dir) => relative.startsWith(dir)))) {
-        try {
-          return await this.send(req, res, await serveFile(path.join(source, relative)), { 'Cache-Control': 'no-cache' });
-        } catch {
-          return this.json(res, 404, { error: 'Not found' });
-        }
-      }
+      if (this.web.send(req, res, relative)) return undefined;
     }
 
     // The language and colours of the page.
@@ -412,11 +417,11 @@ class Remote {
       return this.send(req, res, await serveFile(file, req.headers.range), headers);
     }
 
-    if (url.pathname === '/api/state' && req.method === 'GET') return this.json(res, 200, { value: this.phoneState() });
+    if (url.pathname === '/api/state' && req.method === 'GET') return sendJson(req, res, { value: this.phoneState() });
 
     if (url.pathname === '/api/events' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-      res.write('retry: 3000\n\n');
+      res.write(`retry: 3000\n\nevent: hello\ndata: ${JSON.stringify({ revision: this.revision() })}\n\n`);
       const stream = { res, device: device.id };
       this.streams.add(stream);
       res.on('close', () => this.streams.delete(stream));

@@ -89,9 +89,17 @@ const app = {
     return this.touchSelecting || (desk && this.selected.size > 0);
   },
 
+  /** The stream said where the PC is: the page reads the state again only if it missed a change. */
+  catchUp() {
+    if (app.raw && app.revision && app.raw.revision !== app.revision) app.refresh();
+  },
+
   async refresh() {
     try {
-      const response = await fetch('api/state', { cache: 'no-store' });
+      // The first state was asked with the page (boot), without waiting for its language.
+      const asked = early;
+      early = null;
+      const response = (asked && await asked) || await fetch('api/state', { cache: 'no-store' });
       // HubStation no longer knows this device: its page pairs it again.
       if (response.status === 401) {
         location.assign('/');
@@ -123,6 +131,7 @@ const app = {
 let organizer;
 let viewer;
 let events = null;
+let early = null; // The answer to come of the first state asked.
 const ui = {};
 
 function offline(on) {
@@ -1025,7 +1034,11 @@ function listen() {
   events = new EventSource('api/events');
   events.addEventListener('changed', () => app.refresh());
   events.addEventListener('copyProgress', (event) => viewer.progress(JSON.parse(event.data)));
-  events.addEventListener('open', () => app.refresh());
+  events.addEventListener('hello', (event) => {
+    offline(false);
+    app.revision = JSON.parse(event.data).revision;
+    app.catchUp();
+  });
   events.addEventListener('error', () => offline(true));
 }
 
@@ -1033,12 +1046,14 @@ async function start() {
   build();
   organizer = createOrganizer(app);
   viewer ||= new Viewer(app, organizer);
-  await app.refresh();
   listen();
+  await app.refresh();
+  app.catchUp();
 }
 
 async function boot() {
   let hello;
+  early = fetch('api/state', { cache: 'no-store' }).catch(() => null);
   try {
     hello = (await (await fetch('api/hello', { cache: 'no-store' })).json()).value;
   } catch {

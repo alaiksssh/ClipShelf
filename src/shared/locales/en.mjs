@@ -679,6 +679,7 @@ export default {
   "news.page": "{n} / {total}",
   "news.palette": "Ctrl+K opens a palette: a few letters find a command, a clip, a game or a tag.",
   "news.phone": "ClipShelf on your phone, through HubStation: your clips by game, the search, kills and deaths, and playing on the phone. Pair it once in HubStation, then open ClipShelf from its page.",
+  "news.phoneFaster": "On the phone, ClipShelf opens faster: the clips of last time show at once while the disks wake up, the page is compressed and kept by the phone. The play button is centred again.",
   "news.phoneLikeApp": "The phone page now looks like ClipShelf: on a PC browser it has the left column, the info panel, the list view and a right-click menu; on the phone a grid or a list, chosen and kept.",
   "news.phonePlayer": "Its player has the controls of the app: ±5 s, speed, volume, moments on the seek bar, the next clip at the end, and the keys of the app.",
   "news.phoneSort": "From the phone, sort a clip or a selection: favourite, category, tags, game, title, name, Recycle Bin, or save it to the phone to share it.",

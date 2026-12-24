@@ -236,3 +236,36 @@ test('stopped, the server closes', async () => {
     await done();
   }
 });
+
+test('the page is quick to load again: modules listed, compressed, and kept by the phone for good', async () => {
+  const { remote, get, done } = await setup();
+  try {
+    const html = await (await get('/')).text();
+    const [, mark] = /src="v\/([0-9a-f]{12})\/ui\/remote\/phone\.js"/.exec(html);
+    for (const name of ['ui/remote/viewer.js', 'shared/i18n.mjs', 'shared/locales/fr.mjs', 'ui/js/icons.js']) {
+      assert.ok(html.includes(`<link rel="modulepreload" href="v/${mark}/${name}">`), name);
+    }
+    const kept = await get(`/v/${mark}/ui/remote/phone.js`, { 'accept-encoding': 'gzip' });
+    assert.match(kept.headers.get('cache-control'), /immutable/);
+    assert.equal(kept.headers.get('content-encoding'), 'gzip');
+    assert.equal(await kept.text(), fs.readFileSync(new URL('../src/ui/remote/phone.js', import.meta.url), 'utf8'));
+    const old = await get('/v/000000000000/ui/remote/phone.js', { 'accept-encoding': 'identity' });
+    assert.deepEqual([old.status, old.headers.get('cache-control'), old.headers.get('content-encoding')], [200, 'no-cache', null]);
+    for (const url of [`/v/${mark}/main/main.js`, `/v/${mark}/ui/remote/..%2f..%2fmain%2fmain.js`]) assert.equal((await get(url)).status, 404, url);
+
+    // The stream says where the PC is, so that a phone only reads the state again after a change.
+    const { revision } = (await (await get('/api/state')).json()).value;
+    const hello = async () => {
+      const response = await get('/api/events');
+      const reader = response.body.getReader();
+      const text = Buffer.from((await reader.read()).value).toString();
+      await reader.cancel();
+      return JSON.parse(/event: hello\ndata: (.*)/.exec(text)[1]).revision;
+    };
+    assert.equal(await hello(), revision);
+    remote.changed();
+    assert.notEqual(await hello(), revision);
+  } finally {
+    await done();
+  }
+});

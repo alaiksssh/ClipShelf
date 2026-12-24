@@ -61,6 +61,7 @@ let log;
 let settings;
 let meta;
 let index;
+let last; // The library as the last scan left it (library.recall).
 let library;
 let derived;
 let versions;
@@ -1116,10 +1117,12 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     settings.save();
     meta = new Store(path.join(data, 'clips.json'), {}, { backups: BACKUP_DAYS });
     index = new Store(path.join(data, 'index.json'));
+    last = new Store(path.join(data, 'library.json')); // The library of the last scan, shown until the next one ends.
 
     userGames = new UserGames(settings);
     const obsLogs = new ObsLogs(path.join(obsDir(), 'logs'), userGames);
-    library = new Library({ settings, meta, index, obsLogs, games: userGames });
+    library = new Library({ settings, meta, index, obsLogs, games: userGames, last });
+    library.recall();
     derived = new Derived(path.join(data, 'derived'));
     versions = new Versions({ library, trashItem: trashWhenFree });
     compressor = new Compressor({ library, trashItem: trashWhenFree });
@@ -1248,7 +1251,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
     gameFolders?.stop();
     remote?.stop();
     killAll();
-    for (const store of [settings, meta, index, duplicates?.store]) store?.flush();
+    for (const store of [settings, meta, index, last, duplicates?.store]) store?.flush();
     log.write('INFO', 'Quit');
   });
 }

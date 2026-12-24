@@ -641,7 +641,8 @@ body.desk .viewer-side:hover:not(:disabled) { border-color: transparent; backgro
 }
 .viewer-stage.is-still .viewer-controls { display: none; }
 .video-transport { display: flex; grid-area: transport; align-items: center; gap: 2px; }
-.video-transport .play { width: 44px; height: 44px; margin: 0 4px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+/* Without flex, the icon would sit on the line of the text, above the middle of the circle. */
+.video-transport .play { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0 4px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 .video-transport .play .icon { width: 18px; height: 18px; }
 .video-transport .skip { flex-direction: column; gap: 1px; min-height: 40px; padding: 0 7px; font-size: 10.5px; line-height: 1; }
 .video-transport .skip .icon { width: 16px; height: 16px; }
